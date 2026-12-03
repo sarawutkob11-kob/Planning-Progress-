@@ -232,11 +232,11 @@ def create_shortcut(config_path: Path) -> Path:
     shell = win32com.client.Dispatch("WScript.Shell")
     desktop = Path(shell.SpecialFolders("Desktop"))
     lnk = desktop / f"{APP_NAME}.lnk"
-    exe = Path(sys.executable)
-    pyw = exe.with_name("pythonw.exe")
+    from ..launch import app_command
+    program, lead = app_command()
     sc = shell.CreateShortCut(str(lnk))
-    sc.TargetPath = str(pyw if pyw.exists() else exe)
-    sc.Arguments = f'-m uat_tracker --config "{config_path.resolve()}" ui'
+    sc.TargetPath = program
+    sc.Arguments = " ".join([*lead, f'--config "{config_path.resolve()}" ui'])
     sc.WorkingDirectory = str(config_path.resolve().parent)
     sc.Description = APP_NAME
     sc.Save()

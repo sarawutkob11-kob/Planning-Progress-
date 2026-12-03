@@ -10,8 +10,9 @@ from __future__ import annotations
 import logging
 import re
 import subprocess
-import sys
 from pathlib import Path
+
+from ..launch import app_command, pythonw
 
 log = logging.getLogger(__name__)
 
@@ -36,14 +37,14 @@ def task_name(kind: str, project_name: str | None = None) -> str:
 
 
 def _pythonw() -> str:
-    exe = Path(sys.executable)
-    w = exe.with_name("pythonw.exe")
-    return str(w if w.exists() else exe)
+    return pythonw()
 
 
 def _cmd(config_path: Path, job: str, project_id: str | None) -> str:
+    program, lead = app_command()
+    prefix = "".join(f" {a}" for a in lead)
     proj = f" --project {project_id}" if project_id else ""
-    return f'"{_pythonw()}" -m uat_tracker --config "{Path(config_path).resolve()}"{proj} {job} --scheduled'
+    return f'"{program}"{prefix} --config "{Path(config_path).resolve()}"{proj} {job} --scheduled'
 
 
 def task_command(config_path: Path, project_id: str | None = None) -> str:

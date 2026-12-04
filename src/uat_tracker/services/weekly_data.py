@@ -129,7 +129,7 @@ def build_data(cfg, repo, as_of: dt.date, *, days_ahead: int = 7, days_back: int
                         "where": "app" if in_app else "excel"})
 
     return {
-        "project": cfg.project_name or Path(cfg.excel_path).stem,
+        "project": cfg.project_name or (Path(cfg.excel_path).stem if cfg.excel_path else ""),
         "as_of": fmt(A),
         "reschedule_window": {"from": fmt(since), "to": fmt((as_of - dt.timedelta(days=1)).isoformat())},
         "overall": {"apps": len(tp), "executed": executed, "total_tc": total, "pct_executed": pct(executed, total),

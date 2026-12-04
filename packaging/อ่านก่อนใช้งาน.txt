@@ -3,7 +3,7 @@ Planning Progress - อ่านก่อนใช้งาน
 
 ในโฟลเดอร์นี้มี
   PlanningProgress.exe   ตัวโปรแกรม (ไม่ต้องติดตั้ง Python)
-  config.toml            ไฟล์ตั้งค่า ต้องแก้ก่อนใช้งานครั้งแรก
+  config.toml            ไฟล์ตั้งค่า (มีแค่ค่าที่ต้องแก้) ต้องใส่ pmo_email ก่อนใช้งานครั้งแรก
 
 สิ่งที่เครื่องต้องมี
   - Windows 10 หรือ 11 (64-bit)
@@ -13,18 +13,22 @@ Planning Progress - อ่านก่อนใช้งาน
 เริ่มใช้งาน
   1. แตก zip ไปไว้ในโฟลเดอร์ที่ path สั้น ๆ เช่น C:\PlanningProgress
      (อย่าเปิดจากใน zip โดยตรง และไม่ควรวางในโฟลเดอร์ OneDrive)
-  2. เปิด config.toml ด้วย Notepad แล้วแก้
-       [source] excel_path = ที่อยู่ไฟล์ Excel ของโปรเจกต์
-       [alerts] pmo_email  = อีเมล PMO
+  2. เปิด config.toml ด้วย Notepad แล้วแก้ในส่วน [alerts]
+       pmo_email    = อีเมล PMO
+       send_account = อีเมลบัญชี Outlook ที่ใช้ส่ง (ใส่เฉพาะเมื่อ Outlook มีหลายบัญชี)
+     ค่าอื่นที่ไม่อยู่ในไฟล์ โปรแกรมใช้ค่าเริ่มต้นให้เอง ถ้าต้องปรับค่าขั้นสูง ให้ติดต่อผู้ดูแลระบบ
      บันทึกไฟล์ให้ชื่อยังเป็น config.toml และอยู่ในโฟลเดอร์เดียวกับ PlanningProgress.exe
+     ไฟล์ Excel ของแต่ละโปรเจกต์ไม่ต้องใส่ใน config.toml ให้เลือกในโปรแกรม ("นำเข้าไฟล์ Excel" / Relink)
   3. ดับเบิลคลิก PlanningProgress.exe
      ครั้งแรกจะเปิดช้ากว่าปกติ (ประมาณ 10-30 วินาที) เพราะโปรแกรมต้องแตกไฟล์ตัวเองก่อน
 
 ข้อควรรู้
   - ข้อมูล, log และ profile ของผู้ใช้เก็บไว้ที่ %LOCALAPPDATA%\PlanningProgress
     ไม่ได้อยู่ในโฟลเดอร์ของโปรแกรม
-  - อีเมลเริ่มต้นเป็นโหมดทดสอบ (dry_run = true) จะส่งไปที่ pmo_email เท่านั้น
+  - อีเมลเริ่มต้นเป็นโหมดทดสอบ (dry_run = true อยู่ใน config.toml) จะส่งไปที่ pmo_email เท่านั้น
     ให้เปลี่ยนเป็น false เมื่อ PMO อนุมัติให้ใช้งานจริงแล้วเท่านั้น
+    เปลี่ยนโหมดทดสอบและ pmo_email ได้ในหน้า Settings ของโปรแกรมด้วย เมื่อกด Save ใน Settings แล้ว
+    ค่าใน Settings จะมีผลเหนือ config.toml (แก้ config.toml ภายหลังจะไม่มีผลกับค่านั้น)
   - ถ้าย้ายโฟลเดอร์โปรแกรมหลังจากเปิด Scheduled Task ไปแล้ว ให้เข้า Settings แล้วติดตั้ง task ใหม่
   - ถ้าโปรแกรมเปิดไม่ขึ้น ให้ดู log ที่ %LOCALAPPDATA%\PlanningProgress\logs\app.log
   - Windows SmartScreen อาจเตือนเพราะไฟล์ .exe ไม่มีลายเซ็นดิจิทัล

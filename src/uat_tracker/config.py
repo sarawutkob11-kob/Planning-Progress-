@@ -58,7 +58,7 @@ class WeeklyAiConfig:
 
 @dataclass(frozen=True)
 class Config:
-    excel_path: Path
+    excel_path: Path | None       # None = not set in config.toml; a project's cfg always has it (app.db)
     data_dir: Path
     backend: str = "sqlite"
     window_start: date = date(2026, 8, 1)
@@ -201,10 +201,9 @@ def load_config(path: str | Path | None = None) -> Config:
     src = raw.get("source", {})
     storage = raw.get("storage", {})
     rules = raw.get("rules", {})
-    if "excel_path" not in src:
-        raise ValueError(f"{path}: [source] excel_path is required")
+    excel = str(src.get("excel_path", "")).strip()
     cfg = Config(
-        excel_path=_expand(src["excel_path"]),
+        excel_path=_expand(excel) if excel else None,
         data_dir=_expand(storage.get("data_dir", DEFAULT_DATA_DIR)),
         backend=storage.get("backend", "sqlite"),
         window_start=_to_date(rules.get("date_window_start", "2026-08-01")),

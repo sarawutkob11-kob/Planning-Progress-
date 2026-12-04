@@ -82,6 +82,8 @@ def file_lock(path: Path):
 class SyncService:
     def __init__(self, cfg, repo, *, opener=ComWorkbook, sender=None, clock=dt.datetime.now):
         self.cfg, self.repo, self.opener, self.sender, self.clock = cfg, repo, opener, sender, clock
+        if cfg.excel_path is None:
+            raise ValueError("No Excel file to sync: choose the project's Excel file in the app (Import Excel / Relink).")
         self.path = Path(cfg.excel_path)
         self.lock_path = cfg.data_dir / "sync.lock"
 

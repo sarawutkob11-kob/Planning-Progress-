@@ -91,7 +91,13 @@ def plan(base, old_dir: Path, project_name: str = "RAMC UAT") -> MigrationReport
         r = conn.execute("SELECT value FROM settings WHERE key='settings.excel_path'").fetchone()
     finally:
         conn.close()
-    old_excel = Path(r[0]) if r and r[0] else Path(base.excel_path)
+    if r and r[0]:
+        old_excel = Path(r[0])
+    elif base.excel_path is not None:
+        old_excel = Path(base.excel_path)
+    else:
+        raise ProjectError(f"Don't know where the Excel file of the old data is: {old_db} has no settings.excel_path. "
+                           "Add [source] excel_path to config.toml, then run the migration again.")
     new_excel = old_excel.with_name(file_name_for(project_name))
     return MigrationReport(old_dir, base.root_dir, old_excel, new_excel)
 

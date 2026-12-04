@@ -65,7 +65,7 @@ class SettingsScreen(Screen):
         form.setSpacing(10)
         self.excel = None
         if not cfg.project_id:                               # single-file mode (no projects): old field
-            self.excel = QLineEdit(str(cfg.excel_path))
+            self.excel = QLineEdit(str(cfg.excel_path) if cfg.excel_path else "")
             browse = button(t("set.browse"))
             browse.clicked.connect(self._browse)
             row = QHBoxLayout()
@@ -375,7 +375,7 @@ class SettingsScreen(Screen):
         return c
 
     def _browse(self):
-        path, _ = QFileDialog.getOpenFileName(self, t("set.excel"), str(self.ctx.cfg.excel_path.parent), "Excel (*.xlsx)")
+        path, _ = QFileDialog.getOpenFileName(self, t("set.excel"), (str(self.ctx.cfg.excel_path.parent) if self.ctx.cfg.excel_path else ""), "Excel (*.xlsx)")
         if path:
             self.excel.setText(path)
 
@@ -395,7 +395,7 @@ class SettingsScreen(Screen):
             save_settings(repo, self.ctx.actor, fail_pct=self.fail.value(), dry_run=self.dry.isChecked(),
                           pmo_email=self.pmo.text() if self.manager else None,
                           email_time=self.time.time().toString("HH:mm"),
-                          excel_path=excel if excel and excel != str(cfg.excel_path) else None)
+                          excel_path=excel if excel and (cfg.excel_path is None or excel != str(cfg.excel_path)) else None)
             key = self.api_key.text().strip()
             typed = self.ai_model.text().strip()
             if self.manager and (key or typed != weekly_ai.model_of(repo, cfg)):

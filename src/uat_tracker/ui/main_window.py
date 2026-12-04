@@ -41,6 +41,8 @@ class SyncThread(QThread):
         self.stop_event = threading.Event()
 
     def run(self):
+        if self.cfg.excel_path is None:                  # no Excel file set yet: nothing to watch
+            return
         repo = SqliteRepository(self.cfg.db_path, shared=self.cfg.shared_db)
         try:
             SyncService(self.cfg, repo, sender=OutlookSender(self.cfg.alerts.send_account)).watch(
@@ -187,7 +189,7 @@ class MainWindow(QMainWindow):
         self.current = "dashboard"
         self._audit_seen = ctx.repo.max_audit_id()
         self.sync_thread, self._owns_sync = sync_thread, False
-        if sync_thread is None and start_sync:
+        if sync_thread is None and start_sync and ctx.cfg.excel_path is not None:
             self.sync_thread, self._owns_sync = SyncThread(ctx.cfg), True
             self.sync_thread.start()
         self.timer = QTimer(self)
@@ -226,7 +228,7 @@ class MainWindow(QMainWindow):
         self.asof_lab.setText(t("as_of"))
         self.th_btn.setChecked(get_lang() == "th")
         self.en_btn.setChecked(get_lang() == "en")
-        self.file_lab.setText(self.ctx.cfg.excel_path.name)
+        self.file_lab.setText(self.ctx.cfg.excel_path.name if self.ctx.cfg.excel_path else "")
         self.switch_btn.setText(t("top.switch"))
         self.switch_btn.setVisible(self.ctx.switch_user is not None)
         self._status()
@@ -252,7 +254,8 @@ class MainWindow(QMainWindow):
             self.banner_lab.setText(bs[1])
             self.banner_btn.setText(bs[2])
             self.banner_btn.setVisible(bs[3])
-        st = SyncService(self.ctx.cfg, self.ctx.repo).status()
+        st = (SyncService(self.ctx.cfg, self.ctx.repo).status() if self.ctx.cfg.excel_path is not None
+              else {"state": "paused"})                                # no Excel file set yet: show "sync off"
         if self.sync_thread is None:
             text, fg, bg = t("sync.off"), "#3D4656", "#E9EDF3"
         elif st["state"] == "synced":

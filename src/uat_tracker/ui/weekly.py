@@ -35,7 +35,8 @@ class GenerateWorker(QThread):
         repo = SqliteRepository(self.cfg.db_path, shared=self.cfg.shared_db)
         try:
             try:
-                SyncService(self.cfg, repo).pull()              # latest Excel data first
+                if self.cfg.excel_path is not None:              # no Excel file set yet: use the data we have
+                    SyncService(self.cfg, repo).pull()              # latest Excel data first
             except Exception as exc:                            # keep going on the data we have, but say so
                 log.warning("Weekly report: Excel could not be re-read", exc_info=True)
                 self.note = f"Excel could not be re-read ({exc}); the report uses the data last read."

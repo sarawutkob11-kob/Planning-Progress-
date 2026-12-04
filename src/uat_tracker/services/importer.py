@@ -102,6 +102,8 @@ def run_import(cfg: Config, repo, editor: str | None = None, source: Path | None
                channel: str = CHANNEL_IMPORT, force: bool = False) -> ImportResult:
     """channel=import: manual import by `editor`. channel=excel_sync: change picked up by the sync;
     editor becomes "Edited in Excel (last saved by <name>)". force=True: also when paused (and un-pause)."""
+    if source is None and cfg.excel_path is None:
+        raise ValueError("No Excel file for this project: choose it in the app (Import Excel / Relink).")
     if repo.get_setting(S_PAUSED):
         if not force:
             raise ImportPaused("Reading Excel is paused for this project (data was cleared). "

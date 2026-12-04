@@ -47,3 +47,31 @@
   - ไฟล์: src/uat_tracker/services/sharepoint_link.py (`is_personal_host`, `_other_org_error`, docstring module)
   - ทำอะไร: host ที่ลงท้าย `docs.live.net` (case-insensitive) ไม่นับใน tenant ของ library (`orgs`) และถ้าลิงก์เป็น host แบบนี้คง `link_not_synced`; การ match path และการเรียก `synced_libraries()` ครั้งเดียวไม่เปลี่ยน; ไม่มี literal `link_other_org` ใน `ExcelLinkError(...)` / `_file_error(...)`
   - AC ที่ครอบคลุม: AC-X14, AC-X15, AC-X16, AC-X17
+
+## `[source] excel_path` ใน config.toml ไม่บังคับ (04-Dec-2026) — spec/design section "2026-12-04 — ... [source] excel_path ใน config.toml ไม่บังคับ"
+
+> AC ในหัวข้อนี้คือ AC-C1..C16 ของ spec section นี้ test เขียน config ลง `tmp_path` (`utf-8`) path สมมติเท่านั้น (เช่น `%USERPROFILE%/OneDrive - Contoso/Planning Progress Demo.xlsx`) ห้ามแก้ test เดิม ถ้า fail เพราะงานนี้ให้รายงานหัวหน้าก่อน (design ตรวจแล้วไม่คาดว่าจะมี)
+
+- [x] T42: `Config.excel_path` เป็น optional + guard ทุกจุดที่ใช้ค่าเมื่อเป็น `None`
+  - ไฟล์: src/uat_tracker/config.py (`Config`, `load_config`), src/uat_tracker/services/migrate_multi.py (`plan`), src/uat_tracker/services/importer.py (`run_import`), src/uat_tracker/services/sync.py (`SyncService.__init__`), src/uat_tracker/services/weekly_data.py (`:132`), src/uat_tracker/ui/main_window.py (`:229`), src/uat_tracker/ui/screens/settings.py (`:68`, `:378`, `:398`)
+  - ทำอะไร: `excel_path: Path | None` **ตำแหน่งเดิม ไม่ใส่ default** (keyword / positional เดิมใช้ได้); `load_config` ไม่ raise เมื่อไม่มี key / section / ค่าว่าง -> `None`, มีค่า -> `_expand` เดิม; `plan()` raise `ProjectError` (ข้อความมี `excel_path`) เมื่อ DB เก่าและ config ไม่มีค่าทั้งคู่; `run_import` raise `ValueError` (ข้อความมี `Excel`) เป็นบรรทัดแรก ก่อนเช็ก `S_PAUSED` / `start_run` เมื่อ `source` และ `cfg.excel_path` เป็น `None`; `SyncService.__init__` raise `ValueError` เช่นกัน; weekly_data / main_window / settings ใช้ `""` แทน `None` และ Save ช่องว่างไม่บันทึก ตามข้อความใน design; ไม่แตะ `apply_overrides` / `projects.project_config` / `test_progress.py` / `cli_project.py` (พฤติกรรมเดิมครอบ AC-C3, AC-C4, AC-C8 อยู่แล้ว — ยืนยันด้วย test)
+  - AC ที่ครอบคลุม: AC-C1, AC-C2, AC-C3, AC-C4, AC-C6, AC-C7, AC-C8, AC-C9, AC-C10, AC-C11, AC-C12
+
+- [x] T43: config.example.toml + เอกสาร และรัน test ทั้งหมด
+  - ไฟล์: config.example.toml (`[source]`), packaging/อ่านก่อนใช้งาน.txt (บรรทัด 6, ขั้นตอนที่ 2), README.md (`:21`)
+  - ทำอะไร: คงหัว `[source]` บรรทัด `excel_path` เป็นคอมเมนต์ + คำอธิบาย EN ตามร่างใน design (มี `Relink`, `migrat`, placeholder `<Company>`); read-me ขั้นตอนที่ 2 เหลือ `[alerts] pmo_email` + บอกว่าไฟล์ Excel ของโปรเจกต์เลือกในแอป ("นำเข้าไฟล์ Excel" / Relink) ไม่มี `excel_path` ในขั้นตอนที่ต้องแก้; README `:21` เลิกระบุ "workbook path" และบอกว่า `[source] excel_path` ใช้เฉพาะ `project migrate` (ระวัง `test_readme_no_old_words`); ไม่มีชื่อองค์กร / คน / อีเมลจริง; รัน `pytest -q` ทั้งหมด แยกรายงาน failure เดิม 7 ตัว (ดูหมายเหตุ T40) ออกจาก failure ใหม่
+  - AC ที่ครอบคลุม: AC-C5, AC-C13, AC-C14, AC-C15, AC-C16
+
+## config.toml สั้นลง เหลือแค่ค่าที่ต้องแก้ (04-Dec-2026) — spec/design section "2026-12-04 — ... config.toml สั้นลง"
+
+> AC ในหัวข้อนี้คือ AC-K1..K13 ของ spec section นี้ **ไม่แก้ source code** (`config.py`, `build.ps1` ไม่แตะ) ห้ามแก้ test เดิม ถ้า fail เพราะงานนี้ให้รายงานหัวหน้าก่อน ชื่อ / อีเมล / path สมมติเท่านั้น (`<Company>`, `Contoso`, `pmo@example.com`)
+
+- [x] T44: `config.full.example.toml` (ใหม่) + `config.example.toml` แบบสั้น
+  - ไฟล์: config.full.example.toml (ใหม่, root), config.example.toml, tests/test_short_config.py (ใหม่ — qa-tester)
+  - ทำอะไร: (1) **ก่อน** เขียนทับ copy `config.example.toml` จาก working tree ปัจจุบัน (67 บรรทัด หลัง T43 — ห้ามใช้ `git show HEAD:` เพราะ T43 ยังไม่ commit) เป็น `config.full.example.toml` แล้วเปลี่ยนเฉพาะบรรทัด 1 เป็นหัวไฟล์อ้างอิง 2 บรรทัดตามร่างใน design (ห้ามขึ้นต้น `# Copy this file`) ที่เหลือคงทุกตัวอักษร; (2) เขียน `config.example.toml` ใหม่ตามร่างใน design (11 บรรทัด, `[alerts]` 3 key + `[source]` คอมเมนต์ `excel_path` ที่มี `Relink` / `migrat`) ASCII ไม่มี BOM; (3) test ใหม่: ไฟล์สั้น (จำนวนบรรทัด, top-level key `{"alerts", "source"}`, key ใน alerts), ไฟล์สั้น / ไฟล์ว่าง / ไฟล์ full / ไฟล์ยาวเดิมที่ฝังเป็น string ได้ `Config` เท่ากัน (`delenv("UAT_BOT_API_KEY")`), ค่า default ตาม AC-K5, section / key ของไฟล์ full, ไฟล์สั้น + `[sync] poll_s = 30`, ไฟล์ยาวเดิมที่แก้ค่ายังมีผล
+  - AC ที่ครอบคลุม: AC-K1, AC-K2, AC-K3, AC-K4, AC-K5, AC-K6, AC-K7, AC-K8, AC-K9, AC-K12 (ส่วน config ทั้งสองไฟล์)
+
+- [x] T45: เอกสาร read-me + README และรัน test ทั้งหมด
+  - ไฟล์: packaging/อ่านก่อนใช้งาน.txt (บรรทัด 6, ขั้นตอนที่ 2), README.md (`:21`, `:329`), tests/test_short_config.py (เพิ่ม test เอกสาร — qa-tester)
+  - ทำอะไร: read-me ตามร่างใน design (`pmo_email`, `send_account` ถ้า Outlook หลายบัญชี, ค่าอื่นใช้ `ค่าเริ่มต้น`, ค่าขั้นสูงติดต่อผู้ดูแลระบบ; คง `นำเข้าไฟล์ Excel` / Relink / ข้อควรรู้ `dry_run`; ห้ามมี `  2.` / `  3.` ที่อื่น และไม่มี `excel_path`) คง encoding เดิม; README `:21` ตามร่าง (ยังมี `edit` + `config.toml` + `Relink` บรรทัดเดียวกัน, ไม่มี `data folder and date window`) และ `:329` คอลัมน์แรกเป็น `config.full.example.toml`; test: AC-K10, AC-K11, AC-K12 (read-me); รัน `pytest -q` ทั้งหมด ยืนยัน `test_optional_excel_path.py` (AC-C5, C13, C14, C15), `test_projects.py::test_clear_project_is_off_by_default`, `test_t15_template_docs.py::test_readme_no_old_words` ผ่านโดยไม่แก้; แยกรายงาน failure เดิม 7 ตัว (ดูหมายเหตุ T40) ออกจาก failure ใหม่
+  - AC ที่ครอบคลุม: AC-K10, AC-K11, AC-K12 (ส่วน read-me), AC-K13

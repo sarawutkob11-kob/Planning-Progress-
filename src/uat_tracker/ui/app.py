@@ -138,7 +138,7 @@ class AppController(QObject):
                 from ..services.sync import SyncService
                 QApplication.setOverrideCursor(Qt.WaitCursor)
                 try:
-                    if self.ctx.repo.all_pending():
+                    if self.ctx.cfg.excel_path is not None and self.ctx.repo.all_pending():
                         from ..excel.writer import com_retry_budget
                         with com_retry_budget(SWITCH_COM_BUDGET_S):     # UI thread: wait less for a busy Excel
                             SyncService(self.ctx.cfg, self.ctx.repo).flush(force=True)

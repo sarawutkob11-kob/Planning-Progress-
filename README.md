@@ -18,7 +18,7 @@ $py = "$env:USERPROFILE\.venvs\uat-tracker\Scripts\python.exe"
 sets ranges (up to the next major version). After upgrading a package and running the tests, regenerate it:
 `& $py -m pip freeze --exclude-editable > requirements.lock` (keep the 3 comment lines at the top).
 
-Then edit `config.toml` (copied from `config.example.toml`): workbook path, data folder and date window.
+Then edit `config.toml` (copied from `config.example.toml`): it holds only `pmo_email`, `dry_run` and `send_account`; every other setting uses the built-in default (see / copy single lines from `config.full.example.toml`). The Excel file of each project is chosen in the app (Import Excel / Relink); `[source] excel_path` is only needed for the one-time `project migrate`.
 
 ## Run
 
@@ -325,8 +325,8 @@ the names if lines moved):
 | `src/uat_tracker/ui/projects.py` | class `ClearProjectDialog` (up to `class DeleteProjectDialog`). Keep `DANGER_QSS`: Delete project uses it too |
 | `src/uat_tracker/cli_project.py` | the `restore-clear` sub-command: parser line 36, branch from line 111, `ClearError` in lines 119-120; the word in the help/docstrings (lines 1, 18) and `cli.py` line 13 |
 | `src/uat_tracker/ui/i18n.py` | all `danger.*` keys (lines 476-501) and `work.clearing` |
-| `src/uat_tracker/config.py` | field `enable_clear_project` (line 76) and its loader line 201 |
-| `config.example.toml` | the `[features]` section |
+| `src/uat_tracker/config.py` | field `enable_clear_project` (line 76) and its `enable_clear_project=` line in `load_config` |
+| `config.full.example.toml` | the `[features]` section |
 | `tests/test_projects.py` | `test_clear_project_*`, `test_import_from_excel_after_clear_unpauses`, imports on lines 23-24 |
 | `tests/test_ui.py` | `test_settings_red_warning_only_when_clear_feature_on_in_live_mode` |
 

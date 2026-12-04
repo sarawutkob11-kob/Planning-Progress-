@@ -1067,3 +1067,169 @@ B1 -> B2 -> B3 -> B4 -> B5 (B5 ทำเป็นข้อสุดท้าย)
 
 ## คำถามที่ยังไม่มีคำตอบ
 - **Q1** host ที่ไม่ใช่ `*.sharepoint.com` (เช่น vanity domain หรือ `*.sharepoint.us`) ให้ใช้กติกา X-1 ตรงตัว (label แรก) ไปเลย หรือให้ถือว่า "ไม่รู้ tenant" แล้วคง `link_not_synced` (สเปกนี้ถือตาม X-1 ตรงตัว จนกว่าผู้ใช้จะตัดสินใจ)
+
+---
+
+# 2026-12-04 — Change request: [source] excel_path ใน config.toml ไม่บังคับ
+
+> ผู้ใช้อนุมัติ requirement แล้ว ตั้งแต่ multi-project (10-Nov-2026) ไฟล์ Excel ของแต่ละโปรเจกต์อยู่ใน `app.db` (`project.excel_path` ตั้งผ่าน "นำเข้าไฟล์ Excel" / Relink) แต่ `load_config` ยังบังคับ `[source] excel_path` (`config.py:204-205` raise `ValueError`)
+
+## เป้าหมาย
+ให้ `config.toml` ไม่ต้องมี `[source] excel_path` แอปเปิดได้ปกติ และเลิกทำให้ผู้ใช้งงว่าต้องใส่ไฟล์ไหน ผู้ได้ประโยชน์: ผู้ใช้ที่ได้ zip ไปติดตั้งเครื่องใหม่ และ PMO ที่ดูแล config
+
+## สถานะปัจจุบัน (สำรวจแล้ว)
+- **ค่า `cfg.excel_path` ของโปรเจกต์มาจาก `app.db` เสมอ**: `projects.project_config` (`services/projects.py:112`) แทนค่าด้วย `project["excel_path"]` ทุกครั้งที่เปิดโปรเจกต์ (UI `AppController.open_project`, CLI `open_project`) ค่าจาก config.toml จึงไม่มีผลหลังเลือกโปรเจกต์แล้ว
+- **จุดที่ยังอ่านค่าจาก config (ก่อน / ไม่มีโปรเจกต์)**:
+  - `services/migrate_multi.py:94` `plan()` ใช้ `base.excel_path` เป็น fallback เมื่อ `tracker.db` เก่าไม่มี `settings.excel_path`
+  - `config.py:242` `apply_overrides` single-file mode (`project_id is None`) ใช้ `settings.excel_path` จาก DB แทน (ใช้ใน tests / ก่อน migrate)
+  - `ui/screens/settings.py:68/378/398` ช่อง "Excel file" แสดงเฉพาะ single-file mode (`cfg.project_id` เป็น None) ซึ่งแอปจริงไม่เข้าโหมดนี้แล้ว (AppController เปิดผ่าน `project_config` เสมอ) เหลือใช้ใน tests
+  - `services/importer.py:112`, `services/sync.py:85`, `ui/main_window.py:229`, `ui/screens/test_progress.py:238`, `services/weekly_data.py:132` ใช้ `cfg.excel_path` ของ cfg ที่ได้รับ ในแอปจริงเป็น cfg ของโปรเจกต์เสมอ; `main_window.py:318` ตรวจเฉพาะเมื่อมี `project_id`
+- **เครื่องใหม่ที่ไม่มีโปรเจกต์ (พฤติกรรมตอนนี้)**: `load_config` ผ่านเพราะ config.example.toml มี path placeholder `<Company>` (ไฟล์ไม่มีจริง แต่ไม่ถูกเปิด) -> UI: ฟอร์ม profile (แสดงข้อความ `proj.first_admin` เพราะ `app.db` ยังไม่มีโปรเจกต์) -> `NoProjectWindow` ให้สร้าง / นำเข้าโปรเจกต์; CLI คำสั่งที่ต้องใช้โปรเจกต์พิมพ์ "No project yet: ..." แล้วคืน 2 ค่า placeholder ไม่ถูกใช้ที่ใดเลย ถ้าลบบรรทัด `excel_path` ออก แอปและ CLI เปิดไม่ได้ (`ValueError`)
+
+## ขอบเขต (In scope)
+- **S-1 optional** `[source] excel_path` ไม่มีบรรทัดนี้ หรือไม่มี section `[source]` เลย -> `load_config` สำเร็จ และ `cfg.excel_path` เป็น `None` (ไม่ใช่ `Path("")` / `Path(".")`)
+- **S-2 backward compatible** มีค่า -> พฤติกรรมเดิมทุกจุด (`_expand` env var เหมือนเดิม, fallback ของ migrate, single-file mode)
+- **S-3 พฤติกรรมเมื่อไม่มีค่า** (เฉพาะกรณี `cfg.excel_path is None`)
+  - `migrate_multi.plan()`: `tracker.db` เก่าไม่มี `settings.excel_path` (หรือว่าง) และ config ไม่มีค่า -> raise `ProjectError` ข้อความบอกชัดว่าไม่รู้ตำแหน่งไฟล์ Excel ของข้อมูลเก่า และให้ใส่ `[source] excel_path` ใน config.toml ก่อน migrate (ข้อความมีคำว่า `excel_path`) ไม่สร้าง backup / ไม่เปลี่ยนอะไร; CLI `project migrate` จบด้วย error ตามแบบ `ProjectError` เดิม ไม่มี traceback
+  - `apply_overrides` single-file mode: มี `settings.excel_path` ใน DB -> ใช้ค่านั้น (เดิม); ไม่มี -> คง `None`
+  - `run_import` ที่ไม่ส่ง `source` และ `SyncService(cfg, ...)`: raise error ที่บอกว่าไม่มีไฟล์ Excel (ข้อความมีคำว่า `Excel`) ไม่ใช่ `TypeError` / `AttributeError` และไม่เขียนอะไรลง DB (ไม่มี import run ใหม่)
+  - `weekly_data` (ชื่อโปรเจกต์ในรายงาน): `project_name` ว่างและ `excel_path` เป็น `None` -> ใช้สตริงว่าง ไม่ crash
+  - UI single-file mode (`main_window` ป้ายชื่อไฟล์, Settings ช่อง Excel / Browse / Save): แสดงช่องว่าง ไม่ใช่ข้อความ `"None"`; กด Save โดยไม่กรอกช่อง -> ไม่บันทึก `settings.excel_path`; Browse เปิด dialog ได้ไม่ crash
+  - `test_progress` ดาวน์โหลดฟอร์มเปล่า: service รับ `None` ได้อยู่แล้ว (design เดิม) คงเดิม
+- **S-4 config.example.toml** บรรทัด `excel_path` เป็นคอมเมนต์ (ไม่ active) พร้อมคำอธิบายภาษาอังกฤษ ความหมาย: ไม่ต้องใส่ — เลือกไฟล์ของแต่ละโปรเจกต์ในแอปด้วย Import Excel file / Relink; ใช้เฉพาะตอนย้ายข้อมูลเก่าแบบไฟล์เดียว (`project migrate`) คอมเมนต์ `# Copy this file...` และ section อื่นไม่เปลี่ยน ตัวอย่าง path ใช้ placeholder สมมติเท่านั้น
+- **S-5 เอกสาร**
+  - `packaging/อ่านก่อนใช้งาน.txt`: ขั้นตอนที่ 2 ไม่บอกให้แก้ `[source] excel_path` อีก (เหลือ `pmo_email`) และเพิ่มว่าไฟล์ Excel ของโปรเจกต์เลือกในแอป ("นำเข้าไฟล์ Excel" / Relink) บรรทัด `config.toml ... ต้องแก้ก่อนใช้งานครั้งแรก` ปรับให้สอดคล้อง
+  - `README.md:21`: เลิกระบุ "workbook path" เป็นสิ่งที่ต้องแก้ใน config.toml และบอกว่าไฟล์ของโปรเจกต์เลือกในแอป (`[source] excel_path` ใช้เฉพาะ migrate)
+
+## นอกขอบเขต (Out of scope)
+- `config.toml` ของผู้ใช้ (untracked) และ `config.demo.toml` / `run-demo.cmd` — ไม่แก้ (ค่าที่มีอยู่ยังใช้ได้ตาม S-2)
+- ลบช่อง Excel ของ single-file mode ใน Settings, ลบ `settings.excel_path`, เปลี่ยน schema `app.db` / `tracker.db`, เปลี่ยน flow migrate อื่น ๆ
+- ตัวเลือก CLI `import --source` (คงเดิม)
+- คำเตือนในแอปเมื่อ config ยังมี `excel_path` (ไม่ได้ขอ)
+
+## User stories
+- **US-1** ในฐานะผู้ใช้ที่ได้ zip ไปติดตั้งเครื่องใหม่ ฉันต้องการเปิดแอปได้โดยไม่ต้องแก้ path ไฟล์ Excel ใน config.toml เพื่อไปเลือกไฟล์ของโปรเจกต์ในแอปได้ทันที
+- **US-2** ในฐานะ PMO ที่ดูแล config ฉันต้องการให้ config.example.toml และไฟล์อ่านก่อนใช้งานบอกชัดว่า `excel_path` ไม่ต้องใส่ เพื่อไม่งงว่าเป็นไฟล์ไหน
+- **US-3** ในฐานะผู้ใช้เดิมที่ config มี `excel_path` อยู่แล้ว ฉันต้องการให้ทุกอย่างทำงานเหมือนเดิม
+
+## Acceptance criteria
+ทดสอบด้วย pytest เขียน config ลง `tmp_path` (ใช้ `utf-8`) path ตัวอย่างสมมติ เช่น `%USERPROFILE%/OneDrive - Contoso/Planning Progress Demo.xlsx`
+
+### Config (S-1, S-2)
+- **AC-C1** Given config.toml ที่มี `[source]` แต่ไม่มี `excel_path` และ config ที่ไม่มี section `[source]` เลย (parametrize) When `load_config` Then ไม่ raise และ `cfg.excel_path is None`
+- **AC-C2** Given config ที่มี `excel_path = "%USERPROFILE%/x/Demo.xlsx"` When `load_config` Then `cfg.excel_path == Path(os.path.expandvars(...))` เหมือนเดิม (env var ถูกแทน)
+- **AC-C3** Given `cfg.excel_path is None` และ project dict ที่ `excel_path = str(F)` When `projects.project_config(cfg, project)` Then `cfg2.excel_path == Path(F)`
+- **AC-C4** Given `cfg.excel_path is None`, `project_id is None` และ repo ที่มี `settings.excel_path = str(F)` When `apply_overrides` Then `excel_path == Path(F)`; repo ที่ไม่มี key นี้ -> `excel_path is None`
+- **AC-C5** Given `config.example.toml` ของ repo When `load_config` Then สำเร็จ, `cfg.excel_path is None`; และ `tomllib` ของไฟล์ไม่มี key `excel_path` ที่ active (ใน `source` ถ้ามี) แต่ข้อความไฟล์ยังมีบรรทัดคอมเมนต์ที่มี `excel_path` และคำว่า `Relink` และ `migrat`
+
+### เมื่อไม่มีค่า (S-3)
+- **AC-C6** (migrate ไม่มีทั้งสองที่) Given โฟลเดอร์เก่าที่มี `tracker.db` ไม่มี `settings.excel_path` และ base cfg ที่ `excel_path is None` When `migrate_multi.plan(base, old_dir)` และ `migrate(..., confirm=True)` Then raise `ProjectError` ที่ข้อความมี `excel_path` และไม่มีโฟลเดอร์ `migration-backup` / โปรเจกต์ใหม่ใน `app.db`
+- **AC-C7** (migrate fallback เดิม) Given `tracker.db` เก่าไม่มี `settings.excel_path` และ base cfg มี `excel_path = F` When `plan()` Then `rep.old_excel == F`; Given `tracker.db` เก่ามี `settings.excel_path = G` และ config ไม่มีค่า When `plan()` Then `rep.old_excel == G`
+- **AC-C8** (CLI migrate) Given config ไม่มี `excel_path` และกรณีเดียวกับ AC-C6 When `cli.main(["--config", cfg, "project", "migrate", "--old-dir", old])` Then คืนค่า exit code ไม่ใช่ 0 ไม่มี exception หลุดออกมา และ stderr / stdout มีข้อความของ `ProjectError`
+- **AC-C9** (import / sync ไม่มีไฟล์) Given cfg ที่ `excel_path is None` และ repo เปล่า When `run_import(cfg, repo)` (ไม่ส่ง `source`) และสร้าง `SyncService(cfg, repo)` Then raise exception ที่ไม่ใช่ `TypeError` / `AttributeError` ข้อความมีคำว่า `Excel` และ repo ไม่มี import run ใหม่
+- **AC-C10** (weekly data) Given cfg ที่ `excel_path is None` และ `project_name == ""` When สร้างข้อมูล weekly report Then ไม่ crash และค่า `"project"` เป็น `""`; Given `project_name = "Demo"` Then `"project" == "Demo"`
+- **AC-C11** (UI single-file mode) Given Ctx ที่ cfg `excel_path is None`, `project_id is None` When สร้าง `MainWindow` และหน้า Settings (offscreen Qt) Then ป้ายชื่อไฟล์และช่อง Excel ไม่มีข้อความ `None`; กด Save โดยช่อง Excel ว่าง -> `repo.get_setting("settings.excel_path")` เป็น `None`; เรียก `_browse` (monkeypatch `QFileDialog.getOpenFileName` คืน `("", "")`) ไม่ crash
+
+### เครื่องใหม่ / เอกสาร (S-4, S-5)
+- **AC-C12** (เครื่องใหม่ไม่มีโปรเจกต์) Given config ไม่มี `[source]` และ `app.db` ว่าง (root ใน `tmp_path`) When `cli.main(["--config", cfg, "summary"])` Then คืน 2 และ stderr มี `No project yet` (ไม่ใช่ `ValueError` ของ config); และ `cli.main([... "project", "list"])` คืน 0 พิมพ์ `0 project(s)`
+- **AC-C13** (read-me) Given `packaging/อ่านก่อนใช้งาน.txt` Then ไม่มีข้อความ `[source] excel_path` ในขั้นตอนที่ต้องแก้ (ทั้งไฟล์ไม่มี `excel_path` หรือถ้ามีต้องอยู่ในประโยคที่บอกว่าไม่ต้องใส่) ยังมี `pmo_email` และมีคำว่า `นำเข้าไฟล์ Excel` และ `Relink`
+- **AC-C14** (README) Given `README.md` Then ไม่มีประโยค "workbook path" ในขั้นตอนแก้ config.toml
+- **AC-C15** (ไม่มีข้อมูลจริง) Given `config.example.toml`, `packaging/อ่านก่อนใช้งาน.txt` Then ไม่มีชื่อองค์กร / ชื่อคน / อีเมลจริง (ใช้ placeholder เช่น `<Company>`, `Contoso`)
+- **AC-C16** (ไม่ถดถอย) `pytest -q` ผ่านทั้งหมด test เดิมที่สร้าง `Config(excel_path=..., data_dir=...)` ยังผ่านโดยไม่ต้องแก้ (ถ้าต้องแก้ test เดิมเพราะเปลี่ยนลำดับ field ให้รายงานหัวหน้าก่อน)
+
+## ข้อจำกัด / สมมติฐาน
+- `Config.excel_path` เปลี่ยนเป็น `Path | None`; dataclass ต้องคงการสร้างแบบ keyword เดิม (`Config(excel_path=..., data_dir=...)`) วิธีจัดลำดับ field / default เป็นหน้าที่ architect
+- ชนิด exception ของ AC-C9 architect เลือก (เช่น `ValueError` หรือ error เฉพาะ) ขอแค่ข้อความชัดและไม่ใช่ `TypeError` / `AttributeError`
+- ข้อความ error ทั้งหมดเป็นภาษาอังกฤษตามแนว `ProjectError` เดิม ไม่เพิ่ม i18n key
+- build.ps1 `-Package` copy `config.example.toml` เป็น `config.toml` อยู่แล้ว zip ใหม่จึงได้ config ที่ไม่มี `excel_path` อัตโนมัติ ไม่ต้องแก้ build.ps1
+
+## คำถามที่ยังไม่มีคำตอบ
+- **Q1** ใน config.example.toml ให้คงหัว `[source]` ไว้ (ใต้มีแค่คอมเมนต์) หรือคอมเมนต์ทั้ง section **ข้อแนะนำ: คงหัว `[source]` ไว้** ใครต้อง migrate แค่เอา `#` หน้า `excel_path` ออกบรรทัดเดียว (TOML table ว่างใช้ได้ และ AC-C1 ครอบทั้งสองแบบ)
+- **Q2** ช่อง "Excel file" ของ single-file mode ใน Settings และ `settings.excel_path` ไม่ถูกใช้ในแอปจริงแล้ว ควรลบในงานถัดไปหรือไม่ **ข้อแนะนำ: ไม่ลบในงานนี้** (นอกขอบเขต ยังใช้ใน tests และ migrate อ่าน `settings.excel_path` จาก DB เก่า) ถ้าต้องการค่อยเปิด change request แยก
+
+---
+
+# 2026-12-04 — Change request: config.toml สั้นลง เหลือแค่ค่าที่ต้องแก้
+
+> ผู้ใช้อนุมัติ requirement แล้ว (เลือกตัวเลือกนี้เอง) ต่อยอดจาก section "[source] excel_path ไม่บังคับ" (T42/T43) — ไม่แก้ section นั้น และงานนี้ต้องไม่ทำให้ AC-C1..AC-C16 ถดถอย
+
+## เป้าหมาย
+`config.example.toml` (ที่ `build.ps1 -Package` copy เป็น `config.toml` ใน zip) ยาว ~67 บรรทัด มีค่าเทคนิคที่ผู้ใช้ทั่วไปไม่ต้องแตะ ให้เหลือแค่ค่าที่ต้องแก้ ค่าอื่นใช้ default ในโค้ด ส่วนรายการค่าขั้นสูงทั้งหมดย้ายไปไฟล์อ้างอิง ผู้ได้ประโยชน์: ผู้ใช้ที่ได้ zip ไปติดตั้ง และ PMO / Admin ที่อยากปรับค่าขั้นสูง
+
+## สถานะปัจจุบัน (สำรวจแล้ว)
+- หลัง T42 `load_config` **ไม่มี key ใดบังคับแล้ว** ทุก key มี default ในโค้ด และ default ตรงกับค่าใน `config.example.toml` ปัจจุบันทุกตัว: `backend="sqlite"`, `data_dir="%LOCALAPPDATA%/PlanningProgress"`, window `2026-08-01..2027-03-31`, `fail_threshold=0.05`, `dry_run=true`, `pmo_email=""`, `send_account=""`, `run_deadline=09:30`, `bot_url` / `bot_api_key=""` / `bot_key_header="Authorization"`, `attachment_max_mb=25`, `attachment_types` (11 ชนิด), `[sync]` 5 / 60 / 10 / `[1,2,5,10,15,30]` / `backup_dir` ไม่ตั้ง, `[weekly_ai]` `claude-opus-5-5` / `server_fallback=true` / prices `[4.0, 20.0]`, `[features] enable_clear_project=false`, `[headers]` ว่าง
+- date window ของโปรเจกต์เก็บใน `app.db` (`project.window_start/end`, ตั้งใน Settings) ค่าใน config เป็นแค่ fallback เมื่อโปรเจกต์ยังไม่ได้ตั้ง (`projects.project_config`)
+- `pmo_email`, `dry_run`, `fail_threshold` ถูก override ได้จาก Settings ในแอป (`apply_overrides`); `send_account` ตั้งได้เฉพาะใน config
+- test ที่อ่าน `config.example.toml` อยู่แล้ว: `test_optional_excel_path.py` (AC-C5: บรรทัดแรกขึ้นต้น `# Copy this file`, มีหัว `[source]` ที่ไม่มี `excel_path` active, มีคอมเมนต์ `excel_path` + `Relink` + `migrat`; AC-C15) และ `test_projects.py:356` (`enable_clear_project is False`)
+- `build.ps1` ใส่ใน zip แค่ exe, `config.toml` (จาก `config.example.toml`) และ `.txt` ไฟล์แรกใน `packaging/`
+
+## ขอบเขต (In scope)
+- **K-1 config.example.toml แบบสั้น** มีเฉพาะ: คอมเมนต์หัวไฟล์ (ขึ้นต้น `# Copy this file` และบอกว่าค่าที่ไม่อยู่ในไฟล์ใช้ default / ดูทั้งหมดได้ที่ `config.full.example.toml`), `[alerts]` `pmo_email = ""`, `dry_run = true`, `send_account = ""` (คอมเมนต์สั้นบอกความหมาย โดยเฉพาะ dry_run = โหมดทดสอบ) และบล็อก `[source]` + คอมเมนต์ `excel_path` ตาม S-4 เดิม (เพื่อให้ AC-C5 ยังผ่าน ดู Q1) เป้าหมายรวมไม่เกิน 15 บรรทัด ตัวอย่าง (ถ้อยคำปรับได้):
+  ```toml
+  # Copy this file to config.toml and adjust. Only the settings most people change are here;
+  # anything not listed uses the built-in default (all settings: config.full.example.toml).
+
+  [alerts]
+  pmo_email = ""      # PMO address: dry-run copies and warnings go here
+  dry_run = true      # test mode: every email goes to pmo_email only. false ONLY when the PMO says go live
+  send_account = ""   # Outlook account to send from; blank = Outlook default
+
+  [source]
+  # Not needed: choose each project's Excel file in the app (Import Excel / Relink).
+  # Only for the one-time project migrate of old single-file data:
+  # excel_path = "%USERPROFILE%/OneDrive - <Company>/<file>.xlsx"
+  ```
+- **K-2 พฤติกรรมไม่เปลี่ยน** `load_config` ของไฟล์สั้น ได้ `Config` เท่ากับของไฟล์ยาวเดิมทุก field; ไม่มี key ใดบังคับ (ไฟล์ว่างก็โหลดได้ด้วยค่า default) default ในโค้ดต้องเท่ากับค่าในไฟล์ยาวเดิม (ตามสถานะปัจจุบัน ไม่ต้องเปลี่ยนค่า; ถ้า architect รวม literal ซ้ำใน `load_config` เป็นค่าคงที่ ค่าต้องเท่าเดิม)
+- **K-3 เอกสารอ้างอิงค่าขั้นสูง: ไฟล์ `config.full.example.toml` ที่ root ของ repo** = เนื้อหา `config.example.toml` แบบยาวเดิม (ทุก section, คอมเมนต์อธิบายเดิม, ค่า active เท่ากับ default ในโค้ด, `excel_path` / `backup_dir` / `[headers]` เป็นคอมเมนต์) หัวไฟล์บอกว่าเป็นรายการอ้างอิง ทุกค่าเป็น default ไม่ต้อง copy ทั้งไฟล์ ให้ copy เฉพาะบรรทัดที่จะเปลี่ยนไปใส่ใน config.toml
+  - เหตุผลที่เลือกแบบนี้แทนหัวข้อใน README: (1) เป็น TOML จริง copy บรรทัดไปวางได้ทันที ไม่ต้องแปลงจากตาราง (2) ตรวจด้วย pytest ได้ว่าโหลดได้และค่าเท่ากับ default ในโค้ด เอกสารจึงไม่เพี้ยนจากโค้ด (3) เป็นของเดิมเกือบทั้งหมด คอมเมนต์อธิบายเดิมไม่หาย (4) README มีแค่ประโยคชี้ไปไฟล์นี้ ไม่ต้องดูแลสองที่
+- **K-4 backward compatible** `config.toml` แบบยาวที่ผู้ใช้มีอยู่ โหลดได้และได้ค่าเหมือนเดิม; ค่าที่ผู้ใช้ตั้งต่างจาก default ยังมีผล
+- **K-5 เอกสาร**
+  - `packaging/อ่านก่อนใช้งาน.txt`: บอกว่า config.toml มีแค่ค่าที่ต้องแก้ (`pmo_email`; `send_account` ถ้า Outlook มีหลายบัญชี; `dry_run` ตามข้อควรรู้เดิม) ค่าอื่นใช้ค่าเริ่มต้นของโปรแกรม ถ้าต้องปรับค่าขั้นสูงให้ติดต่อผู้ดูแลระบบ (ดู Q2) ข้อความเดิมที่ AC-C13 ตรวจ (`pmo_email`, `นำเข้าไฟล์ Excel`, `Relink`) ต้องยังอยู่
+  - `README.md`: บรรทัด 21 เลิกบอกให้แก้ "data folder and date window" -> บอกว่า config.toml มีแค่ `pmo_email` / `dry_run` / `send_account` ค่าอื่นเป็น default ดู/คัดลอกจาก `config.full.example.toml`; ตารางลบฟีเจอร์ Clear project (บรรทัด 329) เปลี่ยนเป็น `config.full.example.toml` the `[features]` section
+- ใช้ชื่อ / path / อีเมลสมมติเท่านั้น (`<Company>`, `Contoso`, `pmo@example.com`)
+
+## นอกขอบเขต (Out of scope)
+- `config.toml` ของผู้ใช้ (ไม่แตะ), `config.demo.toml` / `run-demo.cmd`, section T42/T43
+- เปลี่ยนค่า default ใด ๆ ในโค้ด, เพิ่ม / ลบ key, ย้ายค่าไปตั้งใน Settings ของแอป, คำเตือนเมื่อ config มี key ที่ไม่รู้จัก
+- `build.ps1` (เว้นแต่ผู้ใช้ตอบ Q2 ให้ใส่ไฟล์ full ใน zip), ข้อความ error ใน `services/edits.py:98` ที่บอกว่า "change the window in config.toml" (ไม่ได้ขอ)
+
+## User stories
+- **US-1** ในฐานะผู้ใช้ที่ได้ zip ไป ฉันต้องการเปิด config.toml แล้วเห็นแค่ค่าที่ต้องแก้ เพื่อไม่ต้องเดาว่าค่าเทคนิคตัวไหนต้องแตะ
+- **US-2** ในฐานะ PMO / Admin ฉันต้องการไฟล์อ้างอิงที่บอกค่าขั้นสูงทั้งหมดพร้อมคำอธิบายและค่า default เพื่อปรับเฉพาะค่าที่ต้องการ
+- **US-3** ในฐานะผู้ใช้เดิมที่มี config.toml แบบยาว ฉันต้องการให้ทุกอย่างทำงานเหมือนเดิม
+
+## Acceptance criteria
+ทดสอบด้วย pytest อ่านไฟล์จาก root ของ repo; "ไฟล์ยาวเดิม" = เนื้อหา `config.example.toml` ก่อนงานนี้ (67 บรรทัด, หลัง T42) ฝังเป็น string / fixture ใน test เขียนลง `tmp_path` ด้วย `utf-8`
+
+### ไฟล์สั้น (K-1, K-2)
+- **AC-K1** Given `config.example.toml` Then จำนวนบรรทัดทั้งหมด <= 15; `tomllib` ได้ top-level key เฉพาะ `{"alerts", "source"}` (หรือ `{"alerts"}` ถ้า Q1 ตอบให้ตัด `[source]`), `alerts` มี key เท่ากับ `{"pmo_email", "dry_run", "send_account"}` พอดี และ `dry_run is True`, `pmo_email == ""`, `send_account == ""`
+- **AC-K2** Given `config.example.toml` Then บรรทัดแรกขึ้นต้น `# Copy this file` และส่วนคอมเมนต์มีคำว่า `config.full.example.toml`
+- **AC-K3** (ค่าเท่าเดิม) Given ไฟล์ยาวเดิม และ `config.example.toml` ใหม่ When `load_config` ทั้งสองไฟล์ Then `Config` ที่ได้เท่ากันทุก field (`==` ของ dataclass) และ `bot_api_key` เทียบภายใต้ `monkeypatch.delenv("UAT_BOT_API_KEY", raising=False)`
+- **AC-K4** (ไม่มี key บังคับ) Given config.toml ว่าง (0 byte) และไฟล์ที่มีแค่ `[alerts]\npmo_email = "pmo@example.com"\n` When `load_config` Then ไม่ raise; ไฟล์ว่างได้ `Config` เท่ากับ AC-K3 และไฟล์ที่สองต่างจากไฟล์ว่างเฉพาะ `alerts.pmo_email`
+- **AC-K5** (default ตรงค่าเดิม) Given config.toml ว่าง When `load_config` Then ค่าเท่ากับรายการใน "สถานะปัจจุบัน" ทุกตัว (`data_dir == Path(os.path.expandvars("%LOCALAPPDATA%/PlanningProgress"))`, `window_start == date(2026, 8, 1)`, `window_end == date(2027, 3, 31)`, `alerts.fail_threshold == 0.05`, `alerts.dry_run is True`, `alerts.run_deadline == time(9, 30)`, `alerts.attachment_max_mb == 25`, `sync.retry_minutes == (1, 2, 5, 10, 15, 30)`, `weekly_ai.model == "claude-opus-5-5"`, `enable_clear_project is False` ฯลฯ)
+
+### ไฟล์อ้างอิง (K-3)
+- **AC-K6** Given `config.full.example.toml` When `load_config` Then สำเร็จ และ `Config` เท่ากับของไฟล์ว่าง (ทุกค่า active = default ในโค้ด) และ `excel_path is None`
+- **AC-K7** Given `config.full.example.toml` Then `tomllib` มี section `storage`, `rules`, `alerts`, `sync`, `weekly_ai`, `features` และใน `alerts` มีครบทุก key ของ `AlertsConfig` (`fail_threshold`, `dry_run`, `pmo_email`, `send_account`, `run_deadline`, `bot_url`, `bot_api_key`, `bot_key_header`, `attachment_max_mb`, `attachment_types`); ใน `sync` มี `debounce_s`, `poll_s`, `batch_quiet_s`, `retry_minutes`; ข้อความไฟล์มี `excel_path`, `backup_dir`, `[headers.` ในบรรทัดคอมเมนต์
+- **AC-K8** (ปรับค่าเดียวได้) Given config.toml สั้น + บรรทัด `[sync]\npoll_s = 30\n` copy จากไฟล์อ้างอิง When `load_config` Then `sync.poll_s == 30.0` และ field อื่นเท่ากับ AC-K3
+
+### Backward compatible (K-4)
+- **AC-K9** Given ไฟล์ยาวเดิมที่แก้ `fail_threshold = 0.1`, `dry_run = false`, `pmo_email = "pmo@example.com"`, `date_window_start = 2026-09-01`, `poll_s = 30`, `enable_clear_project = true` When `load_config` Then ค่าเหล่านี้มีผลตามที่ตั้ง (เหมือนก่อนงานนี้)
+
+### เอกสาร (K-5) และไม่ถดถอย
+- **AC-K10** Given `packaging/อ่านก่อนใช้งาน.txt` Then มี `pmo_email`, `send_account`, `dry_run`, `นำเข้าไฟล์ Excel`, `Relink` และมีข้อความบอกว่าค่าอื่นใช้ค่าเริ่มต้น (คำว่า `ค่าเริ่มต้น`)
+- **AC-K11** Given `README.md` Then มี `config.full.example.toml`, ไม่มีวลี `data folder and date window`, และแถวตาราง `[features]` อ้าง `config.full.example.toml`
+- **AC-K12** (ไม่มีข้อมูลจริง) Given `config.example.toml`, `config.full.example.toml`, `packaging/อ่านก่อนใช้งาน.txt` Then อีเมลทั้งหมดเป็น placeholder (`example.com` / ว่าง) และชื่อหลัง `OneDrive - ` เป็น `<Company>` หรือ `Contoso` เท่านั้น
+- **AC-K13** `pytest -q` ผ่านทั้งหมด รวม AC-C5, AC-C13, AC-C15 ของ section T42/T43 และ `test_projects.py::test_clear_project_is_off_by_default` โดยไม่แก้ test เดิม (ถ้าต้องแก้ให้รายงานหัวหน้าก่อน)
+
+## ข้อจำกัด / สมมติฐาน
+- ไม่ต้องแก้ `config.py` เพื่อให้ฟีเจอร์ทำงาน (ทุก key มี default แล้ว) การ refactor literal ซ้ำเป็นทางเลือกของ architect
+- ไฟล์สั้นคง `dry_run = true` ไว้ชัด ๆ แม้เป็น default แล้ว เพราะเป็นสวิตช์ความปลอดภัยที่ผู้ใช้ต้องรู้ว่ามี
+- `build.ps1` ไม่เปลี่ยน: zip ได้ไฟล์สั้นอัตโนมัติ
+- ข้อความใน config ทั้งสองไฟล์เป็นภาษาอังกฤษตามแนวเดิม; read-me เป็นภาษาไทย
+
+## คำถามที่ยังไม่มีคำตอบ
+- **Q1** ไฟล์สั้นให้คงบล็อก `[source]` + คอมเมนต์ `excel_path` (4 บรรทัด) หรือย้ายไปไว้ในไฟล์อ้างอิงอย่างเดียว **ข้อแนะนำ: คงไว้** test AC-C5 ของงาน T42/T43 (กำลัง QA) บังคับให้มีบล็อกนี้ใน `config.example.toml` ถ้าตัดต้องแก้ test / spec ของงานนั้น และคนที่ต้อง migrate ข้อมูลเก่ายังเห็นทางแก้ในไฟล์ที่ได้จาก zip ไฟล์ยังสั้น (~12 บรรทัด)
+- **Q2** ใส่ `config.full.example.toml` ใน zip ด้วยหรือไม่ **ข้อแนะนำ: ไม่ใส่ในรอบนี้** ผู้ใช้ zip ส่วนใหญ่ไม่ต้องปรับค่าขั้นสูง และไม่ต้องแก้ `build.ps1`; read-me บอกให้ติดต่อผู้ดูแลระบบ ถ้าอยากใส่ บอกได้ (เพิ่ม 1 บรรทัดใน build.ps1 + read-me ชี้ไปไฟล์นั้นแทน)
+- **Q3** date window default ตายตัว `2026-08-01..2027-03-31` ในโค้ด จะหมดอายุเมื่อเริ่มโปรเจกต์รอบหลัง **ข้อแนะนำ: คงค่าเดิมในงานนี้** (พฤติกรรมไม่เปลี่ยน และแต่ละโปรเจกต์ตั้ง window เองใน Settings ได้อยู่แล้ว ค่า config เป็นแค่ fallback) ไม่ใส่ไว้ในไฟล์สั้น ถ้าต้องการ default แบบอื่น (เช่น ตามปีปัจจุบัน หรือบังคับตั้งตอนสร้างโปรเจกต์) ให้เปิด change request แยก
+- **Q4** `bot_api_key` (คีย์ API วันหยุดของ ธปท.) ต้องอยู่ในไฟล์สั้นไหม **ข้อแนะนำ: ไม่ใส่** เป็นค่าที่ Admin ตั้งครั้งเดียว ตั้งได้ทาง env `UAT_BOT_API_KEY` หรือ copy บรรทัดจากไฟล์อ้างอิง

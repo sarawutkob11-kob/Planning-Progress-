@@ -448,26 +448,35 @@ def set_window(base: Config, appdb: AppDb, person: Person, project_id: str, star
 
 
 class AttachmentDirError(ProjectError):
-    """A folder that can't be used for result files. `code` picks the translated UI text (proj.att_<code>)."""
+    """A folder that can't be used for result files. `code` picks the translated UI text (proj.att_<code>).
 
-    def __init__(self, code: str, path: Path | str, message: str):
+    `org` / `orgs` are set only for link_other_org: the link's tenant and the synced tenants (", "-joined).
+    """
+
+    def __init__(self, code: str, path: Path | str, message: str, *, org: str = "", orgs: str = "") -> None:
         super().__init__(message)
         self.code = code
         self.path = str(path)
+        self.org = org
+        self.orgs = orgs
 
 
 class ExcelLinkError(ProjectError):
     """A SharePoint link that can't be used as a project's Excel file. `code` picks the UI text proj.xl_<code>.
 
-    Codes: link_invalid, link_sharing, link_not_xlsx, link_not_synced, link_not_found, link_unreadable.
-    `path` = cleaned link (first four) or the local path (link_not_xlsx for a folder, link_not_found,
-    link_unreadable). Not an AttachmentDirError, so folder error texts never apply to it.
+    Codes: link_invalid, link_sharing, link_not_xlsx, link_not_synced, link_other_org, link_not_found,
+    link_unreadable. `path` = cleaned link (first five) or the local path (link_not_xlsx for a folder,
+    link_not_found, link_unreadable). link_other_org: the link is in another organisation's SharePoint;
+    `org` = the link's tenant, `orgs` = the tenants OneDrive syncs here (", "-joined), "" for other codes.
+    Not an AttachmentDirError, so folder error texts never apply to it.
     """
 
-    def __init__(self, code: str, path: Path | str, message: str) -> None:
+    def __init__(self, code: str, path: Path | str, message: str, *, org: str = "", orgs: str = "") -> None:
         super().__init__(message)
         self.code = code
         self.path = str(path)
+        self.org = org
+        self.orgs = orgs
 
 
 def resolve_excel_link(link: str, libraries: list[SyncedLibrary] | None = None) -> tuple[str, Path]:
@@ -608,7 +617,8 @@ def set_attachment_dir(base: Config, appdb: AppDb, person: Person, project_id: s
 
 def resolve_attachment_link(base: Config, link: str) -> Path:
     """SharePoint link -> the local folder OneDrive syncs for it, checked like a chosen folder.
-    Raises AttachmentDirError (codes link_invalid / link_sharing / link_not_synced / link_not_found / ...)."""
+    Raises AttachmentDirError (codes link_invalid / link_sharing / link_not_synced / link_other_org /
+    link_not_found / ...)."""
     from .sharepoint_link import resolve_link
     folder = resolve_link(link)
     try:

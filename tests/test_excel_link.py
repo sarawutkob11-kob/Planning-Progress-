@@ -517,7 +517,8 @@ AC19_CASES = [
     ("abc", "link_invalid"),
     ("", "link_invalid"),
     (f"{HOST}/sites/Team/Shared%20Documents/UAT/../../x.xlsx", "link_invalid"),
-    ("https://other.sharepoint.com/sites/Team/Shared%20Documents/UAT/Planning%20Progress%20Demo.xlsx",
+    # same tenant "t", other host (04-Dec-2026: another tenant is link_other_org)
+    ("https://t-my.sharepoint.com/sites/Team/Shared%20Documents/UAT/Planning%20Progress%20Demo.xlsx",
      "link_not_synced"),
     (f"{HOST}/sites/Other/Shared%20Documents/UAT/Planning%20Progress%20Demo.xlsx", "link_not_synced"),
     (LINK, "link_not_found"),
@@ -672,7 +673,7 @@ def test_qa_t33_detail_plain_link_for_unencoded_with_fragment(base, appdb, synce
     (f"{HOST}/sites/Team/_layouts/15/Doc.aspx?sourcedoc=%7Bg%7D&file=a.xlsx#f", "link_sharing"),
     (f"{HOST}/sites/Team/Shared%20Documents/UAT/Report.xls?web=1", "link_not_xlsx"),
     (f"{HOST}/sites/Team/Shared%20Documents/UAT/../x.xlsx?web=1", "link_invalid"),
-    (f"https://other.sharepoint.com/sites/Team/Shared%20Documents/UAT/{_q(FILE_NAME)}?web=1&e=1", "link_not_synced"),
+    (f"https://t-my.sharepoint.com/sites/Team/Shared%20Documents/UAT/{_q(FILE_NAME)}?web=1&e=1", "link_not_synced"),
 ], ids=["sharing", "doc-aspx-fragment", "xls", "dotdot", "other-host"])
 def test_qa_t33_error_path_is_cleaned_pasted_link_with_query(base, appdb, synced, link, code):
     before = _state(appdb)

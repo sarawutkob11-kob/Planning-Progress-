@@ -480,3 +480,101 @@ key ทั้ง 12 ตัวในตาราง E-15 ของ spec (`proj.im
 - **ชื่อไฟล์ / โฟลเดอร์ที่ OneDrive เปลี่ยนเอง** (เช่นอักขระที่ Windows ไม่รับ) จะได้ `link_not_found` ผู้ใช้ใช้ปุ่มเลือกไฟล์แทน (นอกขอบเขต)
 - **กล่องเลือกวิธีนำเข้า** เพิ่มหนึ่งคลิกให้ผู้ใช้ที่เลือกไฟล์แบบเดิม (ตามที่ผู้ใช้ตัดสิน Q1) ไม่มี test เดิมของ flow นี้ที่ต้องแก้ (ตรวจแล้ว `tests/` ไม่มีการเรียก `import_project_flow` / `imp_proj_btn`)
 - **README** spec ไม่ได้สั่งให้แก้ README รอบนี้จึงไม่มี task README (หัวหน้าตัดสินถ้าต้องการ)
+
+---
+
+# 2026-12-04 — ลิงก์ SharePoint ของอีกองค์กร (cross-tenant) -> error `link_other_org`
+
+อ้างอิง: `docs/spec.md` section "2026-12-04 — Change request: ลิงก์ SharePoint ของอีกองค์กร" (X-1 ถึง X-5, AC-X1 ถึง AC-X13) ผู้ใช้ตอบ **Q1: ใช้กติกา X-1 (label แรก) กับทุก host** ไม่มีกรณี "ไม่รู้ tenant"
+
+## ภาพรวมแนวทาง
+1. **ตัดสินที่จุดเดียว** เปลี่ยนเฉพาะจุดที่ `resolve_link` raise `link_not_synced` (ไม่มี library match) ตรวจต่อว่า "มี library อย่างน้อย 1 อัน และ tenant ของลิงก์ไม่อยู่ใน tenant ของ library ใดเลย" -> `AttachmentDirError("link_other_org", ...)` ไม่เช่นนั้น `link_not_synced` เดิม `resolve_file_link` เรียก `resolve_link` อยู่แล้ว (ข้อ 6 ของลำดับเดิม) จึงได้กติกาเดียวกันอัตโนมัติ ลำดับตรวจ `link_invalid` / `link_sharing` / `link_not_xlsx` อยู่ก่อนข้อนี้ทั้งหมด (AC-X8 ไม่ต้องทำอะไรเพิ่ม) `resolve_attachment_link` / `set_attachment_link` / `resolve_excel_link` / `import_project_link` / `relink_link` ส่ง exception ผ่านโดยไม่แตะ (AC-X9 ไม่มีอะไรถูกบันทึกเพราะ error เกิดก่อนเขียน)
+2. **ส่ง org ผ่าน attribute ที่มีค่า default** `AttachmentDirError` และ `ExcelLinkError` รับ keyword-only `org: str = ""`, `orgs: str = ""` เพิ่ม ทุกจุดที่สร้าง exception เดิม (positional 3 ตัว รวมใน test) ไม่ต้องแก้ code อื่นมีค่า `""`
+3. **UI ส่ง kwargs เพิ่มเสมอ** ตรวจแล้ว `t(key, **kw)` = `s.format(**kw)` (`ui/i18n.py:660`) `str.format` **ไม่ error เมื่อมี kwargs เกิน** (error เฉพาะ placeholder ที่ขาด) จึงส่ง `org=exc.org, orgs=exc.orgs` ทุกครั้งได้โดยข้อความเดิมที่มีแค่ `{p}` ไม่เปลี่ยน ไม่ต้องแยกกรณีตาม code
+
+เหตุผล: งานเล็ก แก้ 1 จุดตัดสินใน resolver + ส่งข้อมูลผ่าน exception ที่มีอยู่ ไม่มี dependency / network / schema ใหม่ ทดสอบได้ด้วย `SyncedLibrary` ปลอมเหมือน section ก่อน
+
+## ไฟล์ที่แก้
+
+| ไฟล์ | สิ่งที่เปลี่ยน |
+|---|---|
+| `services/projects.py` | `AttachmentDirError.__init__` / `ExcelLinkError.__init__` เพิ่ม `*, org: str = "", orgs: str = ""` เก็บเป็น `self.org` / `self.orgs`; docstring ของ `ExcelLinkError` เพิ่ม code `link_other_org` (path = ลิงก์ที่ clean แล้ว) และ docstring `resolve_attachment_link` |
+| `services/sharepoint_link.py` | เพิ่ม `link_tenant()`; `resolve_link` ตัดสิน `link_other_org`; `_file_error` รับ `org` / `orgs` และมีข้อความ `link_other_org`; `resolve_file_link` ส่ง `exc.org` / `exc.orgs` ต่อ; บรรทัดใน docstring module |
+| `ui/projects.py` | `link_error_text` ส่ง `org=exc.org, orgs=exc.orgs` |
+| `ui/screens/settings.py` | 2 จุด (`:258` วางลิงก์โฟลเดอร์, `:287` เลือกโฟลเดอร์) เป็น `t(f"proj.att_{exc.code}", p=exc.path, org=exc.org, orgs=exc.orgs)` (จุด `:287` ไม่เคยได้ `link_other_org` แต่แก้ให้เหมือนกันเพื่อไม่ให้มีสองรูปแบบ ผลลัพธ์เดิมไม่เปลี่ยน) |
+| `ui/i18n.py` | key ใหม่ `proj.att_link_other_org` (ต่อจาก `proj.att_link_not_found`) และ `proj.xl_link_other_org` (ต่อจาก `proj.xl_link_not_synced`) EN + TH |
+
+## Interface
+
+```python
+# services/projects.py
+class AttachmentDirError(ProjectError):
+    def __init__(self, code: str, path: Path | str, message: str, *, org: str = "", orgs: str = "") -> None:
+        ...  # self.code, self.path (str), self.org, self.orgs
+
+class ExcelLinkError(ProjectError):
+    def __init__(self, code: str, path: Path | str, message: str, *, org: str = "", orgs: str = "") -> None: ...
+
+
+# services/sharepoint_link.py
+def link_tenant(host: str) -> str:
+    """Tenant of a SharePoint host (X-1): first DNS label, casefolded, '-my' suffix removed.
+    'Northwind-my.SharePoint.com' -> 'northwind'. Any host (Q1); '' for an empty host."""
+
+def resolve_link(link: str, libraries: list[SyncedLibrary] | None = None) -> Path:
+    """... Raises AttachmentDirError (link_invalid / link_sharing / link_not_synced / link_other_org)."""
+
+def _file_error(code: str, text: str, org: str = "", orgs: str = "") -> ExcelLinkError: ...
+```
+
+### `link_tenant`
+`label = host.strip().casefold().split(".")[0]`; ถ้า `label.endswith("-my")` -> `label[:-3]`; คืน `label` (AC-X1) ไม่ใช้ `str.removesuffix` ก็ได้ (ผลเหมือนกัน)
+
+### การเปลี่ยนใน `resolve_link`
+1. `libs = synced_libraries() if libraries is None else libraries` **ก่อน** loop (เดิมเรียกใน `for` ตรง ๆ ตอนนี้ต้องใช้ list ซ้ำหลัง loop ห้ามเรียก `synced_libraries()` สองครั้ง)
+2. loop จับคู่เดิมทุกตัวอักษร
+3. `best is None`:
+   - `text = clean_link(link)`; `org = link_tenant(host)`
+   - `lib_orgs = sorted({link_tenant(_namespace(lib)[0]) for lib in libs} - {""})`
+   - `if lib_orgs and org not in lib_orgs:` -> `raise AttachmentDirError("link_other_org", text, f"The link is in another organisation's SharePoint ({org}); OneDrive on this PC syncs only {orgs}: {text}", org=org, orgs=", ".join(lib_orgs))` (AC-X2..X4)
+   - ไม่เช่นนั้น `raise AttachmentDirError("link_not_synced", ...)` บรรทัดเดิม (AC-X5 tenant เดียวกัน, AC-X6 ไม่มี library)
+   - หมายเหตุ: `lib_orgs` ว่างเมื่อ library ทุกตัวไม่มี host (registry เสีย) -> ถือว่าไม่มี library -> `link_not_synced` (เข้ากับ X-2 "ไม่มี library sync เลย")
+
+### การเปลี่ยนใน `_file_error` / `resolve_file_link`
+- `_file_error(code, text, org="", orgs="")`: เพิ่ม `"link_other_org": f"The link is in another organisation's SharePoint ({org}); OneDrive on this PC syncs only {orgs}: {text}"` ใน `messages`; `return ExcelLinkError(code, text, ..., org=org, orgs=orgs)`
+- `except` ตัวสุดท้ายของ `resolve_file_link` (หลัง `resolve_link`) -> `raise _file_error(exc.code, text, exc.org, exc.orgs) from exc` (`path` = ลิงก์ที่ clean แล้ว เหมือน code อื่น AC-X2) `except` ตัวแรก (จาก `link_location`) ไม่ต้องแก้
+- **ห้าม**เขียน literal `_file_error("link_other_org"` หรือ `ExcelLinkError("link_other_org"` ใน source: code นี้ไหลผ่าน `exc.code` เท่านั้น (ดูความเสี่ยงเรื่อง `test_qa_every_excel_link_code_raised_in_source_has_key`)
+
+### UI (X-4)
+- `link_error_text(exc)` -> `t(f"proj.xl_{exc.code}", p=exc.path, org=exc.org, orgs=exc.orgs)` ครอบคลุมทุก flow ที่ใช้อยู่แล้ว (import จากลิงก์ `:159`, `:169`, relink จากลิงก์ `:232`, `:251` ใน worker) ทุกจุดอยู่ก่อน `confirm` หรือเป็น `failed` ของ worker -> `confirm` ไม่ถูกเรียก (AC-X10)
+- Settings `:258` / `:287` ตามตาราง flow วางลิงก์โฟลเดอร์ใช้ `proj.att_link_other_org` (AC-X10)
+
+### i18n (X-5)
+placeholder `{p}`, `{org}`, `{orgs}` ครบทั้ง EN / TH (AC-X11) ต้องมี `Add an account` ทั้งสองภาษา; xl อ้างชื่อปุ่มด้วยค่าจริงของ `proj.import` / `proj.relink` (EN `"Import Excel"` / `"Relink file…"`, TH `"นำเข้าไฟล์ Excel"` / `"เลือกไฟล์ใหม่ (Relink)…"`); att อ้าง `proj.att_choose` (EN `"Choose folder…"`, TH `"เลือกโฟลเดอร์…"`) (AC-X12) ร่างข้อความ (developer ปรับถ้อยคำได้ตราบความหมายตรง X-5):
+
+- `proj.xl_link_other_org`
+  - EN: `This link is in the SharePoint/OneDrive of another organisation ({org}):\n{p}\n\nOneDrive on this PC syncs only {orgs}. Files can't be synced across organisations, so Sync / "Add shortcut to My files" won't work.\n\nTo fix: (1) download / Save a copy of the file into your organisation's OneDrive, then use "Import Excel" / "Relink file…" and share that file with the other team so they can edit it; (2) ask the owner to move the file to a place your organisation syncs; (3) if you have an account in that organisation, add it in OneDrive (Settings > Account > Add an account), then Sync.`
+  - TH: `ลิงก์นี้อยู่ใน SharePoint/OneDrive ของอีกองค์กร ({org}):\n{p}\n\nOneDrive บนเครื่องนี้ sync ได้เฉพาะของ {orgs} และ sync ข้ามองค์กรไม่ได้ (กด Sync / "Add shortcut to My files" จะใช้ไม่ได้)\n\nวิธีแก้: (1) ดาวน์โหลด / Save a copy ไฟล์มาไว้ใน OneDrive ขององค์กรคุณ แล้วกด "นำเข้าไฟล์ Excel" / "เลือกไฟล์ใหม่ (Relink)…" และแชร์ไฟล์นั้นให้ทีมอีกฝั่งแก้ไข (2) ขอให้เจ้าของย้ายไฟล์ไปไว้ที่ที่องค์กรคุณ sync ได้ (3) ถ้ามีบัญชีขององค์กรนั้น ให้เพิ่มบัญชีใน OneDrive (Settings > Account > Add an account) แล้วกด Sync`
+- `proj.att_link_other_org` — เหมือนข้างบนแต่เป็น "โฟลเดอร์" / "folder": (1) ดาวน์โหลดไฟล์ในโฟลเดอร์มาไว้ในโฟลเดอร์ใน OneDrive ขององค์กรคุณ แล้วกด `"Choose folder…"` / `"เลือกโฟลเดอร์…"` และแชร์โฟลเดอร์นั้นให้ทีมอีกฝั่ง (2) ขอให้เจ้าของย้ายโฟลเดอร์ (3) Add an account เหมือนกัน
+
+ข้อความ `proj.xl_link_not_synced` / `proj.att_link_not_synced` ไม่แตะ (AC-X13)
+
+## Data model / schema
+ไม่เปลี่ยน
+
+## ความเสี่ยงและผลกระทบ
+- **test เดิมที่จะ fail เพราะพฤติกรรมใหม่ตาม spec (AC-X13 สั่งให้รายงานหัวหน้าก่อนแก้)** ตรวจแล้วมี 4 จุด ทั้งหมดเป็น library tenant `t` กับลิงก์ tenant `other` (หรือกลับกัน) ซึ่งตาม X-2 ต้องเป็น `link_other_org`:
+  1. `tests/test_sharepoint_link.py:183` `test_ac9_not_synced` พารามิเตอร์ library `https://other.sharepoint.com/...` + ลิงก์ `t.sharepoint.com` คาด `link_not_synced`
+  2. `tests/test_excel_link.py:520-521` `AC19_CASES` ลิงก์ `https://other.sharepoint.com/...` + library `t` คาด `link_not_synced` (กรณีนี้ถูกดึงต่อไปใช้ใน `AC31_CASES` `:1344` ของ test UI ด้วย ถ้าเปลี่ยน code เป็น `link_other_org` filter ของ AC31 จะตัดกรณีนี้ทิ้งเอง)
+  3. `tests/test_excel_link.py:675` (`ids="other-host"`) ลิงก์ `other.sharepoint.com` คาด `link_not_synced`
+  4. `tests/test_excel_link_i18n.py:104` `test_ac37_att_link_unchanged` snapshot ทุก key ที่ขึ้นต้น `proj.att_link` -> key ใหม่ `proj.att_link_other_org` (ชื่อบังคับโดย X-4) ทำให้ไม่เท่ากัน
+  ข้อเสนอ (รอหัวหน้า / ผู้ใช้อนุมัติ): ข้อ 1-3 เปลี่ยน host ของ library/ลิงก์เป็น tenant เดียวกันแต่ต่าง host (เช่น `t-my.sharepoint.com`) เพื่อคงเจตนาเดิม "host อื่นใน tenant เดียวกัน -> `link_not_synced`" หรือเปลี่ยนค่าที่คาดเป็น `link_other_org`; ข้อ 4 ให้ snapshot ไม่นับ `proj.att_link_other_org` ไม่มี test เดิมอื่นที่ชน (ตรวจ `link_not_synced` ใน `tests/` ทั้งหมดแล้ว กรณีอื่นใช้ `[]` หรือ host `t` เดียวกัน)
+- **test i18n ที่จับ literal code** `test_qa_every_excel_link_code_raised_in_source_has_key` (`tests/test_excel_link_i18n.py:230`) ค้น regex `(ExcelLinkError|_file_error)\("link_..."` แล้วบังคับว่าต้องอยู่ใน `LINK_CODES` เดิม ถ้า developer เขียน literal `link_other_org` ในสองรูปนั้น test จะ fail -> ออกแบบให้ code ไหลผ่าน `exc.code` (ดูด้านบน) ส่วน key ใน dict `messages` ไม่ชน regex
+- **การเรียก `synced_libraries()`** ต้องเก็บเป็น list ครั้งเดียว (อ่าน registry) ถ้าเรียกซ้ำผลอาจต่างกันและช้าลง test ที่ monkeypatch `synced_libraries` ด้วย lambda ไม่กระทบ
+- **false positive ข้ามองค์กร** ผู้ใช้ที่ sync แค่ OneDrive ส่วนตัว (`fabrikam-my`) แล้ววางลิงก์ site ในองค์กรตัวเอง (`fabrikam.sharepoint.com/sites/...`) ยังได้ `link_not_synced` ถูกต้องเพราะตัด `-my` แล้ว tenant เดียวกัน; vanity domain / `*.sharepoint.us` ใช้ label แรกตรงตัว (Q1) อาจได้ `link_other_org` ทั้งที่องค์กรเดียวกัน — ยอมรับตามที่ผู้ใช้ตัดสิน
+- **ผลกระทบกับส่วนเดิม** constructor ของ exception เพิ่มเฉพาะ keyword-only ที่มี default -> ทุกที่ที่สร้างแบบเดิมทำงานเหมือนเดิม; การส่ง `org` / `orgs` เกินใน `t()` ไม่เปลี่ยนข้อความเดิม
+
+## หมายเหตุ T41 — OneDrive ส่วนตัวไม่ใช่ tenant (X-6, AC-X14..X17)
+- `services/sharepoint_link.py`: เพิ่ม `is_personal_host(host) -> bool` = `host.strip().casefold().endswith("docs.live.net")`
+- `_other_org_error`: ถ้า `is_personal_host(host)` ของลิงก์ -> คืน `None` (คง `link_not_synced`); `lib_orgs` คำนวณเฉพาะ library ที่ host ไม่ใช่ personal -> ถ้ามีแค่ library ส่วนตัว `lib_orgs` ว่าง -> `link_not_synced` (AC-X14) และ `orgs` ไม่มี `d` ปน (AC-X15)
+- loop match path ใน `resolve_link` ไม่แตะ (AC-X17); `synced_libraries()` ยังเรียกครั้งเดียว; code `link_other_org` ยังไหลผ่าน `exc.code` เท่านั้น

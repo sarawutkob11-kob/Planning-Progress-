@@ -180,7 +180,8 @@ def test_ac8_not_a_url(link: str, libs) -> None:
 
 @pytest.mark.parametrize("libraries", [
     [],
-    [SyncedLibrary("https://other.sharepoint.com/sites/Team/Shared Documents", "X:/other")],
+    # same tenant "t", other host (04-Dec-2026: another tenant is link_other_org)
+    [SyncedLibrary("https://t-my.sharepoint.com/sites/Team/Shared Documents", "X:/other")],
     [SyncedLibrary(f"{HOST}/sites/Other/Shared Documents", "X:/other")],
 ])
 def test_ac9_not_synced(libraries) -> None:

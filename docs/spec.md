@@ -996,3 +996,74 @@ B1 -> B2 -> B3 -> B4 -> B5 (B5 ทำเป็นข้อสุดท้าย)
 - Q6 มีหน้าต่างยืนยันแสดงลิงก์ + path ในเครื่องก่อนนำเข้า / เปลี่ยนไฟล์ (ตาม E4)
 - E2 (ปุ่ม (b) ข้าง Relink ในหน้า Settings) และ E6 (ไม่รับลิงก์ opaque) -> อนุมัติตามข้อเสนอ
 - **(26-Nov-2026 ภายหลัง) ลิงก์ใน event detail ไม่มี query string:** ข้อความ ` (SharePoint: <url>)` ของ AC-14 / AC-22 ใช้ URL ตรงของไฟล์ในรูป `https://<host>/<path segments ที่ encode แล้ว>` (เช่น `https://t.sharepoint.com/sites/Team/Shared%20Documents/UAT/Demo.xlsx`) สร้างจาก host + path ที่ `link_location` แยกได้ ไม่มี `?web=1`, `?d=...&e=...` หรือ `?id=` (ลิงก์ address bar จะได้ path ของไฟล์จาก `?id=` แทน) ส่วน `exc.path` ของ error ใน AC-5 ยังเป็นลิงก์ที่ผู้ใช้วาง (clean แล้ว) เหมือนเดิม
+
+---
+
+# 2026-12-04 — Change request: ลิงก์ SharePoint ของอีกองค์กร (cross-tenant) -> error `link_other_org`
+
+> ต่อยอด E-6 (ลิงก์ไฟล์ Excel: import / relink) และ "วางลิงก์ SharePoint" ของโฟลเดอร์ผลทดสอบ (section 2026-11-25 ภายหลัง) ผู้ใช้อนุมัติ requirement แล้ว
+> ตัวอย่างปัญหา: วางลิงก์ไฟล์จาก tenant ของลูกค้า (`https://northwind-my.sharepoint.com/:x:/r/personal/...`) แต่เครื่อง sync แค่ OneDrive ของ tenant เรา (`https://fabrikam-my.sharepoint.com/personal/.../Documents/`) แอปแสดง `link_not_synced` ที่แนะนำให้กด Sync / "Add shortcut to My files" ซึ่งทำข้ามองค์กรไม่ได้
+
+## เป้าหมาย
+เมื่อลิงก์อยู่คนละองค์กร (tenant) กับทุก library ที่ OneDrive sync บนเครื่อง ให้บอกตรง ๆ ว่า sync ข้ามองค์กรไม่ได้ พร้อมวิธีแก้ที่ทำได้จริง แทนคำแนะนำเดิมที่ทำไม่ได้ ผู้ได้ประโยชน์: Admin / PMO ที่ได้ลิงก์ไฟล์ / โฟลเดอร์จากลูกค้าหรือพาร์ทเนอร์ต่างองค์กร
+
+## ขอบเขต (In scope)
+- **X-1 tenant ของ host** = label แรกของ hostname ตัด suffix `-my` ท้าย label ออก เปรียบเทียบแบบ case-insensitive เช่น `northwind-my.sharepoint.com` และ `northwind.sharepoint.com` -> `northwind`; host ของ library ได้จาก `UrlNamespace`
+- **X-2 กติกาเลือก error** ใช้กับทั้ง `resolve_link` (โฟลเดอร์ผลทดสอบ) และ `resolve_file_link` (ไฟล์ Excel: import / relink) ณ จุดที่เดิม raise `link_not_synced` เท่านั้น
+  - ไม่มี library ใด match **และ** มี library sync อยู่อย่างน้อย 1 อัน **และ** ไม่มี library ใดมี tenant เดียวกับลิงก์ -> error code ใหม่ `link_other_org`
+  - มี library ของ tenant เดียวกันแต่ path / host ไม่ match หรือไม่มี library sync เลย -> `link_not_synced` ข้อความเดิม (ไม่เปลี่ยน)
+- **X-3 ข้อมูลใน error** error `link_other_org` มี `code`, `path` (ลิงก์ที่ clean แล้ว เหมือน code อื่น) และข้อมูล org สำหรับข้อความ: `org` = tenant ของลิงก์, `orgs` = tenant ของ library ที่ sync อยู่ (ไม่ซ้ำ, เรียงตามตัวอักษร, คั่นด้วย `, `) ชื่อ attribute จริง architect เลือก
+- **X-4 UI** ทุกจุดที่แสดง error ของลิงก์อยู่แล้ว (import จากลิงก์, relink จากลิงก์ ใน Settings, วางลิงก์ SharePoint ของโฟลเดอร์ผลทดสอบ) แสดงข้อความ `proj.xl_link_other_org` / `proj.att_link_other_org` ตามลำดับ ผ่าน `error()` แอปไม่ crash
+- **X-5 i18n** key ใหม่ 2 key ใน `ui/i18n.py` มีทั้ง EN และ TH placeholder `{p}` (ลิงก์), `{org}`, `{orgs}` เนื้อหา (ถ้อยคำปรับได้ตราบความหมายตรง):
+  - บอกว่าลิงก์อยู่ใน SharePoint/OneDrive ของอีกองค์กร (`{org}`) ส่วน OneDrive บนเครื่องนี้ sync ได้เฉพาะของ `{orgs}` ไม่สามารถ sync ข้ามองค์กรได้ (Sync / Add shortcut ใช้ไม่ได้)
+  - วิธีแก้: (1) ดาวน์โหลด / Save a copy ไฟล์ (หรือไฟล์ในโฟลเดอร์) มาไว้ใน OneDrive ขององค์กรคุณ แล้วใช้ "นำเข้าไฟล์ Excel" / "เลือกไฟล์ใหม่ (Relink)…" (`proj.xl_link_other_org`) หรือ "เลือกโฟลเดอร์…" (`proj.att_link_other_org`) และแชร์ไฟล์นั้นให้ทีมอีกฝั่งแก้ไข (2) ขอให้เจ้าของย้ายไฟล์ไปไว้ที่ที่องค์กรคุณ sync ได้ (3) ถ้ามีบัญชีขององค์กรนั้น ให้เพิ่มบัญชีใน OneDrive (Settings > Account > Add an account) แล้ว Sync
+
+## นอกขอบเขต (Out of scope)
+- การเปลี่ยนพฤติกรรมอื่นของ resolver (ลำดับตรวจ `link_invalid` / `link_sharing` / `link_not_xlsx` / `link_not_found` / `link_unreadable`, การจับคู่ library) และข้อความ `link_not_synced` เดิม
+- network call ใด ๆ (ไม่ตรวจกับ server ว่า tenant จริงคืออะไร), การ sync / ดาวน์โหลดข้ามองค์กรให้อัตโนมัติ, dependency ใหม่
+- โดเมน custom / vanity domain ที่ไม่ใช่รูปแบบ `<tenant>[-my].sharepoint.com` (ใช้กติกา X-1 ตรงตัว ดู Q1)
+
+## User stories
+- **US-1** ในฐานะ Admin / PMO ที่วางลิงก์ไฟล์ Excel หรือโฟลเดอร์จากอีกองค์กร ฉันต้องการเห็นข้อความที่บอกว่าเป็นของอีกองค์กรและ sync ข้ามไม่ได้ พร้อมวิธีแก้ที่ทำได้ เพื่อไม่เสียเวลาลอง Sync / Add shortcut ที่ใช้ไม่ได้
+
+## Acceptance criteria
+ทดสอบด้วย pytest โดย inject รายการ `SyncedLibrary` ปลอมเข้า `resolve_link` / `resolve_file_link` (ไม่อ่าน registry) ใช้ `tmp_path` เป็น `MountPoint` ในตัวอย่าง: `A` = `SyncedLibrary("https://fabrikam-my.sharepoint.com/personal/u_fabrikam_com/Documents", <tmp>/A)`, ลิงก์ไฟล์ `XL` = `https://northwind-my.sharepoint.com/:x:/r/personal/v_northwind_com/Documents/UAT/Planning%20Progress%20Demo.xlsx?d=w1&csf=1&web=1`, ลิงก์โฟลเดอร์ `FD` = `https://northwind.sharepoint.com/sites/Team/Shared%20Documents/UAT`
+
+### tenant และการเลือก error (X-1, X-2, X-3)
+- **AC-X1** (tenant) Given host `northwind-my.sharepoint.com`, `Northwind.SharePoint.com`, `northwind.sharepoint.com` (parametrize) When คำนวณ tenant Then ได้ `northwind` ทุกกรณี และ `fabrikam-my.sharepoint.com` ได้ `fabrikam`
+- **AC-X2** (ไฟล์ ข้ามองค์กร) Given libraries = `[A]` When `resolve_file_link(XL, [A])` Then raise error code `link_other_org`, `path` = ลิงก์ที่ clean แล้ว, org = `northwind`, orgs = `fabrikam`
+- **AC-X3** (โฟลเดอร์ ข้ามองค์กร) Given libraries = `[A]` When `resolve_link(FD, [A])` Then raise `AttachmentDirError` code `link_other_org` ที่มี org = `northwind`, orgs = `fabrikam`
+- **AC-X4** (หลายองค์กรที่ sync) Given libraries = `[A, B]` ที่ B เป็น library ของ `contoso.sharepoint.com` (และอีกตัวของ `fabrikam.sharepoint.com` เพื่อทดสอบไม่ซ้ำ) When resolve `XL` และ `FD` Then code `link_other_org` และ orgs = `contoso, fabrikam`
+- **AC-X5** (tenant เดียวกันแต่ไม่ match -> เดิม) Given libraries = `[S]` ที่ S เป็น library ของ `northwind.sharepoint.com/sites/Other/Shared Documents` (tenant เดียวกับลิงก์ แต่ต่าง host / path) When resolve `XL` และ `FD` Then code `link_not_synced` (ไม่ใช่ `link_other_org`)
+- **AC-X6** (ไม่มี library เลย -> เดิม) Given libraries = `[]` When resolve `XL` และ `FD` Then code `link_not_synced`
+- **AC-X7** (match ได้ -> ไม่กระทบ) Given library ของ `northwind-my.sharepoint.com/personal/v_northwind_com/Documents` ที่ `MountPoint` มีไฟล์ / โฟลเดอร์ตามลิงก์ (รวมกับ `A` ใน list) When resolve `XL` / ลิงก์โฟลเดอร์ใน tenant นั้น Then ได้ path ในเครื่องเหมือนเดิม ไม่มี error
+- **AC-X8** (ลำดับตรวจเดิม) Given libraries = `[A]` และลิงก์ northwind ที่ไม่ใช่ `.xlsx` (เช่น `.../UAT/Report.csv`) หรือเป็น opaque `/:x:/s/...` When `resolve_file_link` Then ได้ `link_not_xlsx` / `link_sharing` ตามเดิม (ไม่ใช่ `link_other_org`)
+
+### Service และ UI (X-4)
+- **AC-X9** (service ไม่บันทึกอะไร) Given libraries = `[A]` (monkeypatch `synced_libraries`) When เรียก service import จากลิงก์ / relink จากลิงก์ ด้วย `XL` และ `set_attachment_link` (หรือ `resolve_attachment_link`) ด้วย `FD` Then raise error code `link_other_org` และจำนวนโปรเจกต์ / event, `excel_path`, `attachment_dir`, `attachment_url` ไม่เปลี่ยน
+- **AC-X10** (UI แสดงข้อความใหม่) Given resolver raise `link_other_org` (monkeypatch) When ผู้ใช้วางลิงก์ใน flow import จากลิงก์, relink จากลิงก์ และวางลิงก์โฟลเดอร์ใน Settings Then `error()` ถูกเรียกด้วยข้อความ `proj.xl_link_other_org` (สองกรณีแรก) / `proj.att_link_other_org` (กรณีโฟลเดอร์) ที่มีลิงก์, `northwind` และ `fabrikam` อยู่ในข้อความ, `confirm` ไม่ถูกเรียก และแอปไม่ crash
+
+### i18n (X-5)
+- **AC-X11** Given key `proj.xl_link_other_org` และ `proj.att_link_other_org` When ตรวจ `ui/i18n.py` Then มีทั้ง EN และ TH ไม่ว่าง placeholder `{p}`, `{org}`, `{orgs}` ครบและตรงกันทั้งสองภาษา และ render ด้วย `t(..., p=..., org=..., orgs=...)` ได้โดยไม่ error
+- **AC-X12** Given ข้อความทั้ง 2 key ทั้ง 2 ภาษา Then มีคำว่า `Add an account` (วิธีแก้ข้อ 3), ข้อความ xl มีชื่อปุ่ม "นำเข้าไฟล์ Excel" และ "Relink" (ตามภาษา) และข้อความ att มีชื่อปุ่ม "เลือกโฟลเดอร์…" (ตามภาษา)
+- **AC-X13** (ไม่ถดถอย) Given key เดิม `proj.xl_link_not_synced`, `proj.att_link_not_synced` When ตรวจ Then ข้อความไม่เปลี่ยน และ `pytest -q` ผ่านทั้งหมดโดยไม่แก้ test เดิม (AC-9 / AC-12 ของ section 2026-11-26 ยังผ่าน: libraries ว่างหรือ host อื่น**ใน tenant เดียวกัน** -> `link_not_synced`; ถ้า test เดิมใดใช้ library ต่าง tenant แล้วคาด `link_not_synced` ต้องรายงานหัวหน้าก่อนแก้)
+
+### X-6 OneDrive ส่วนตัว (consumer) ไม่ใช่ tenant (เพิ่ม 2026-12-04 จาก code review 🟡1 ผู้ใช้อนุมัติแล้ว)
+กติกา: host ที่ลงท้ายด้วย `docs.live.net` (เทียบ case-insensitive เช่น `d.docs.live.net`) ไม่ถือเป็น tenant
+- library ที่ host ของ `UrlNamespace` เป็นแบบนี้ ไม่นับในรายการ tenant ของเครื่อง (ไม่อยู่ใน `orgs` และไม่ทำให้ "มี library sync อยู่อย่างน้อย 1 อัน" ของ X-2 เป็นจริง)
+- ถ้าลิงก์เองมี host แบบนี้ -> ไม่ตัดสินเป็น `link_other_org` (คง `link_not_synced`)
+- การ match path เดิม (ลิงก์ `docs.live.net` ที่ library sync อยู่) ไม่เปลี่ยน
+
+ในตัวอย่าง: `P` = `SyncedLibrary("https://d.docs.live.net/abc123", <tmp>/P)`, ลิงก์ส่วนตัว `PXL` = `https://d.docs.live.net/abc123/UAT/Planning%20Progress%20Demo.xlsx`, `PFD` = `https://d.docs.live.net/abc123/UAT`
+- **AC-X14** (มีแค่ OneDrive ส่วนตัว) Given libraries = `[P]` When resolve `XL` และ `FD` Then code `link_not_synced` (ไม่ใช่ `link_other_org`)
+- **AC-X15** (ส่วนตัวไม่อยู่ใน orgs) Given libraries = `[A, P]` When resolve `XL` และ `FD` Then code `link_other_org`, org = `northwind`, orgs = `fabrikam` (ไม่มี `d` หรือ `docs.live.net` ปน)
+- **AC-X16** (ลิงก์ส่วนตัวที่ไม่ sync) Given libraries = `[A]` When resolve `PXL` (`resolve_file_link`) และ `PFD` (`resolve_link`) Then code `link_not_synced`; และ host ตัวพิมพ์ใหญ่ `https://D.Docs.Live.Net/...` ให้ผลเดียวกัน
+- **AC-X17** (match เดิมไม่เปลี่ยน) Given libraries = `[A, P]` ที่ `<tmp>/P/UAT/Planning Progress Demo.xlsx` และโฟลเดอร์ `<tmp>/P/UAT` มีอยู่จริง When resolve `PXL` / `PFD` Then ได้ path ในเครื่องตามเดิม ไม่มี error
+
+## ข้อจำกัด / สมมติฐาน
+- ไม่มี network call; tenant อนุมานจาก hostname อย่างเดียว (X-1)
+- ข้อความต้องส่ง `org` / `orgs` เพิ่มจาก `p` เดิม วิธีส่ง (attribute ใน exception, ปรับ `link_error_text` / จุดแสดง error ใน Settings) เป็นหน้าที่ architect
+- ข้อความ `link_other_org` ใช้ทั้งกรณีไฟล์และโฟลเดอร์ แต่แยก key `xl` / `att` ตามแนวเดิมของ E-15
+
+## คำถามที่ยังไม่มีคำตอบ
+- **Q1** host ที่ไม่ใช่ `*.sharepoint.com` (เช่น vanity domain หรือ `*.sharepoint.us`) ให้ใช้กติกา X-1 ตรงตัว (label แรก) ไปเลย หรือให้ถือว่า "ไม่รู้ tenant" แล้วคง `link_not_synced` (สเปกนี้ถือตาม X-1 ตรงตัว จนกว่าผู้ใช้จะตัดสินใจ)

@@ -123,7 +123,7 @@ def import_choice(parent) -> str | None:
 
 
 def link_error_text(exc: projects.ExcelLinkError) -> str:
-    return t(f"proj.xl_{exc.code}", p=exc.path)
+    return t(f"proj.xl_{exc.code}", p=exc.path, org=exc.org, orgs=exc.orgs)
 
 
 def import_project_flow(parent, base, appdb, person, on_done=None) -> dict | None:

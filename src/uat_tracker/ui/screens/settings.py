@@ -255,7 +255,7 @@ class SettingsScreen(Screen):
         try:
             folder = projects.resolve_attachment_link(app.base, link)
         except projects.AttachmentDirError as exc:
-            error(self, t(f"proj.att_{exc.code}", p=exc.path))
+            error(self, t(f"proj.att_{exc.code}", p=exc.path, org=exc.org, orgs=exc.orgs))
             return
         if not confirm(self, t("proj.att_link_q", n=cfg.project_name, u=link.strip(), p=folder)):
             return
@@ -284,7 +284,7 @@ class SettingsScreen(Screen):
             else:
                 projects.set_attachment_dir(app.base, app.appdb, app.person, pid, folder)
         except projects.AttachmentDirError as exc:
-            error(self, t(f"proj.att_{exc.code}", p=exc.path))
+            error(self, t(f"proj.att_{exc.code}", p=exc.path, org=exc.org, orgs=exc.orgs))
             return
         except projects.ProjectError as exc:
             error(self, str(exc))

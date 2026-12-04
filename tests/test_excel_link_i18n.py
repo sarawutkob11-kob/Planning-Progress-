@@ -102,7 +102,8 @@ def test_confirm_texts_take_url_path_name(key: str) -> None:
 
 
 def test_ac37_att_link_unchanged() -> None:
-    now = {k: v for k, v in TEXT.items() if k.startswith("proj.att_link")}
+    now = {k: v for k, v in TEXT.items()
+           if k.startswith("proj.att_link") and k != "proj.att_link_other_org"}  # added 04-Dec-2026
     assert now == ATT_LINK_SNAPSHOT
 
 

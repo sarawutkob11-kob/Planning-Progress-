@@ -16,6 +16,12 @@ Excel file links (26-Nov-2026): resolve_file_link() takes the same forms (sharin
 end in .xlsx; Office Online pages (Doc.aspx / WopiFrame.aspx ?sourcedoc=) have no path and are refused. Errors
 are ExcelLinkError (UI text proj.xl_<code>); the folder functions above are unchanged. canonical_file_url()
 gives the file's plain URL (no query string) kept in project event details.
+
+Other organisation (04-Dec-2026): when no library matches and none is in the link's tenant (first host label,
+'-my' removed, see link_tenant) while at least one library is synced, the error is link_other_org (with
+org / orgs) instead of link_not_synced, because OneDrive can't sync across organisations. Personal OneDrive
+(host ending in docs.live.net) is not a tenant: it is not counted as a library tenant and such a link keeps
+link_not_synced (X-6).
 """
 
 from __future__ import annotations
@@ -34,6 +40,7 @@ PROVIDERS_KEY = r"Software\SyncEngines\Providers\OneDrive"
 _SHARING = re.compile(r"^/:[a-z]+:/(?P<kind>[a-z]+)(?P<rest>/.*)?$", re.IGNORECASE)
 _PATH_PARAMS = ("id", "rootfolder")
 _OFFICE_PAGES = ("doc.aspx", "wopiframe.aspx")
+_PERSONAL_SUFFIX = "docs.live.net"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -128,33 +135,77 @@ def _namespace(lib: SyncedLibrary) -> tuple[str, list[str]]:
     return (parts.hostname or "").casefold(), [s.casefold() for s in _segments(parts.path)]
 
 
+def link_tenant(host: str) -> str:
+    """Tenant of a SharePoint host: first DNS label, casefolded, '-my' suffix removed.
+
+    'Northwind-my.SharePoint.com' -> 'northwind'. Used for any host; '' for an empty host.
+    """
+    label = host.strip().casefold().split(".")[0]
+    return label[:-3] if label.endswith("-my") else label
+
+
+def is_personal_host(host: str) -> bool:
+    """True for a personal (consumer) OneDrive host such as d.docs.live.net, which is not a tenant (X-6)."""
+    return host.strip().casefold().endswith(_PERSONAL_SUFFIX)
+
+
+def _other_org_error(link: str, host: str, libs: list[SyncedLibrary]) -> AttachmentDirError | None:
+    """link_other_org when libraries are synced but none is in the link's tenant, else None.
+
+    Personal OneDrive hosts (docs.live.net) are not tenants: such a link never gets link_other_org and
+    such libraries are left out of the tenant list.
+    """
+    if is_personal_host(host):
+        return None
+    org = link_tenant(host)
+    lib_hosts = (_namespace(lib)[0] for lib in libs)
+    lib_orgs = sorted({link_tenant(h) for h in lib_hosts if not is_personal_host(h)} - {""})
+    if not lib_orgs or org in lib_orgs:
+        return None
+    text, orgs = clean_link(link), ", ".join(lib_orgs)
+    return AttachmentDirError(
+        "link_other_org", text,
+        f"The link is in another organisation's SharePoint ({org}); OneDrive on this PC syncs only {orgs}: {text}",
+        org=org, orgs=orgs)
+
+
 def resolve_link(link: str, libraries: list[SyncedLibrary] | None = None) -> Path:
-    """Local folder for a SharePoint link (the folder is NOT checked here). Raises AttachmentDirError."""
+    """Local folder for a SharePoint link (the folder is NOT checked here).
+
+    Raises AttachmentDirError (link_invalid / link_sharing / link_not_synced / link_other_org).
+    """
     host, segs = link_location(link)
     if any(s.strip() in (".", "..") for s in segs):
         text = clean_link(link)
         raise AttachmentDirError("link_invalid", text, f"Not a SharePoint folder link: {text}")
     folded = [s.casefold() for s in segs]
+    libs = synced_libraries() if libraries is None else libraries
     best: tuple[int, SyncedLibrary] | None = None
-    for lib in synced_libraries() if libraries is None else libraries:
+    for lib in libs:
         ns_host, ns = _namespace(lib)
         if ns_host == host and ns and folded[:len(ns)] == ns and (best is None or len(ns) > best[0]):
             best = (len(ns), lib)
     if best is None:
+        other_org = _other_org_error(link, host, libs)
+        if other_org is not None:
+            raise other_org
         text = clean_link(link)
         raise AttachmentDirError("link_not_synced", text, f"No library synced by OneDrive on this PC matches {text}")
     n, lib = best
     return Path(lib.mount_point).joinpath(*segs[n:])
 
 
-def _file_error(code: str, text: str) -> ExcelLinkError:
+def _file_error(code: str, text: str, org: str = "", orgs: str = "") -> ExcelLinkError:
     messages = {
         "link_invalid": f"Not a SharePoint file link: {text}",
         "link_sharing": f"This kind of link can't be used: {text}",
         "link_not_xlsx": f"The link must point to an Excel .xlsx file: {text}",
         "link_not_synced": f"No library synced by OneDrive on this PC matches {text}",
+        "link_other_org": f"The link is in another organisation's SharePoint ({org}); "
+                          f"OneDrive on this PC syncs only {orgs}: {text}",
     }
-    return ExcelLinkError(code, text, messages.get(code, f"SharePoint link can't be used: {text}"))
+    return ExcelLinkError(code, text, messages.get(code, f"SharePoint link can't be used: {text}"),
+                          org=org, orgs=orgs)
 
 
 def _is_office_page(text: str) -> bool:
@@ -165,7 +216,8 @@ def _is_office_page(text: str) -> bool:
 def resolve_file_link(link: str, libraries: list[SyncedLibrary] | None = None) -> Path:
     """Local path of a SharePoint .xlsx link (existence NOT checked, no disk access).
 
-    Raises ExcelLinkError (link_invalid / link_sharing / link_not_xlsx / link_not_synced), path = cleaned link.
+    Raises ExcelLinkError (link_invalid / link_sharing / link_not_xlsx / link_not_synced / link_other_org),
+    path = cleaned link.
     """
     text = clean_link(link)
     try:
@@ -181,7 +233,7 @@ def resolve_file_link(link: str, libraries: list[SyncedLibrary] | None = None) -
     try:
         return resolve_link(text, libraries)
     except AttachmentDirError as exc:
-        raise _file_error(exc.code, text) from exc
+        raise _file_error(exc.code, text, exc.org, exc.orgs) from exc
 
 
 def canonical_file_url(link: str) -> str:

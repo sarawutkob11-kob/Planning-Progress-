@@ -562,6 +562,20 @@ TEXT: dict[str, tuple[str, str]] = {      # key: (English, Thai)
                                 "OneDrive has finished syncing (or check the link), then try again.",
                                 "ลิงก์นี้ชี้ไปที่โฟลเดอร์ที่ยังไม่มีบนเครื่องนี้:\n{p}\nกรุณารอ OneDrive sync "
                                 "ให้เสร็จ (หรือตรวจลิงก์อีกครั้ง) แล้วลองใหม่"),
+    "proj.att_link_other_org": ("This link is in the SharePoint/OneDrive of another organisation ({org}):\n{p}\n\n"
+                                "OneDrive on this PC syncs only {orgs}. Folders can't be synced across "
+                                "organisations, so Sync / \"Add shortcut to My files\" won't work.\n\nTo fix: "
+                                "(1) download the files in the folder into a folder in your organisation's OneDrive, "
+                                "then use \"Choose folder…\" and share that folder with the other team; (2) ask the "
+                                "owner to move the folder to a place your organisation syncs; (3) if you have an "
+                                "account in that organisation, add it in OneDrive (Settings > Account > Add an "
+                                "account), then Sync.",
+                                "ลิงก์นี้อยู่ใน SharePoint/OneDrive ของอีกองค์กร ({org}):\n{p}\n\nOneDrive บนเครื่องนี้ "
+                                "sync ได้เฉพาะของ {orgs} และ sync ข้ามองค์กรไม่ได้ (กด Sync / \"Add shortcut to My "
+                                "files\" จะใช้ไม่ได้)\n\nวิธีแก้: (1) ดาวน์โหลดไฟล์ในโฟลเดอร์มาไว้ในโฟลเดอร์ใน OneDrive "
+                                "ขององค์กรคุณ แล้วกด \"เลือกโฟลเดอร์…\" และแชร์โฟลเดอร์นั้นให้ทีมอีกฝั่ง (2) ขอให้เจ้าของ"
+                                "ย้ายโฟลเดอร์ไปไว้ที่ที่องค์กรคุณ sync ได้ (3) ถ้ามีบัญชีขององค์กรนั้น ให้เพิ่มบัญชีใน "
+                                "OneDrive (Settings > Account > Add an account) แล้วกด Sync"),
     # Project Excel file from a SharePoint link (proj.xl_<ExcelLinkError.code>)
     "proj.import_how": ("How do you want to import the Excel file?", "ต้องการนำเข้าไฟล์ Excel แบบไหน?"),
     "proj.import_file": ("Choose file…", "เลือกไฟล์…"),
@@ -596,6 +610,20 @@ TEXT: dict[str, tuple[str, str]] = {      # key: (English, Thai)
                                 "เปิด library ใน SharePoint ด้วยเบราว์เซอร์ กด Sync หรือ \"Add shortcut to My "
                                 "files\" รอ OneDrive sync เสร็จ แล้วลองใหม่ ถ้าใช้ shortcut ให้กด "
                                 "\"นำเข้าไฟล์ Excel\" / \"เลือกไฟล์ใหม่ (Relink)…\" แล้วเลือกไฟล์ใน OneDrive ของคุณ"),
+    "proj.xl_link_other_org": ("This link is in the SharePoint/OneDrive of another organisation ({org}):\n{p}\n\n"
+                               "OneDrive on this PC syncs only {orgs}. Files can't be synced across organisations, "
+                               "so Sync / \"Add shortcut to My files\" won't work.\n\nTo fix: (1) download / Save "
+                               "a copy of the file into your organisation's OneDrive, then use \"Import Excel\" / "
+                               "\"Relink file…\" and share that file with the other team so they can edit it; "
+                               "(2) ask the owner to move the file to a place your organisation syncs; (3) if you "
+                               "have an account in that organisation, add it in OneDrive (Settings > Account > Add "
+                               "an account), then Sync.",
+                               "ลิงก์นี้อยู่ใน SharePoint/OneDrive ของอีกองค์กร ({org}):\n{p}\n\nOneDrive บนเครื่องนี้ "
+                               "sync ได้เฉพาะของ {orgs} และ sync ข้ามองค์กรไม่ได้ (กด Sync / \"Add shortcut to My "
+                               "files\" จะใช้ไม่ได้)\n\nวิธีแก้: (1) ดาวน์โหลด / Save a copy ไฟล์มาไว้ใน OneDrive ของ"
+                               "องค์กรคุณ แล้วกด \"นำเข้าไฟล์ Excel\" / \"เลือกไฟล์ใหม่ (Relink)…\" และแชร์ไฟล์นั้นให้"
+                               "ทีมอีกฝั่งแก้ไข (2) ขอให้เจ้าของย้ายไฟล์ไปไว้ที่ที่องค์กรคุณ sync ได้ (3) ถ้ามีบัญชีของ"
+                               "องค์กรนั้น ให้เพิ่มบัญชีใน OneDrive (Settings > Account > Add an account) แล้วกด Sync"),
     "proj.xl_link_not_found": ("The link points to this file, which is not on this PC yet:\n{p}\nWait until "
                                "OneDrive has finished syncing, check that its folder is not excluded in OneDrive "
                                "\"Choose folders\", or check the link, then try again.",

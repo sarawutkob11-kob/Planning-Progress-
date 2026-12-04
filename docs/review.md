@@ -34,3 +34,41 @@
 - [build.ps1:8, 36-68] คอมเมนต์ `-NoBuild` อยู่หลังหมายเหตุเรื่อง stderr (ควรอยู่กับตัวอย่างการใช้บรรทัด 2-4) และบล็อก `else { … }` ไม่ได้ย่อหน้า อ่านยาก
 - [build.ps1:58-68] `pyinstaller` ไม่ได้ pin เวอร์ชันใน `requirements.lock` (repo pin dependency ไว้แล้วตั้งแต่ Hardening E) — build ซ้ำบนเครื่องอื่นอาจได้ผลต่างกัน; อาจเพิ่ม `requirements-build.txt`
 - [build.ps1:19 / dist] `dist\` อยู่ในโฟลเดอร์โปรเจกต์ซึ่งอยู่ใน OneDrive — exe ขนาดหลายสิบ MB + zip จะถูก sync ขึ้น OneDrive ทุก build (ไม่เข้า git เพราะ ignore แล้ว); นอกจากนี้ .pyc ใน exe อาจเก็บ path ตอน build (`C:\Users\<user>\OneDrive - <บริษัท>\…`) ไว้ใน `co_filename` ขึ้นกับเวอร์ชัน PyInstaller — ไม่กระทบ git แต่ถ้าจะแจกนอกองค์กรควรตรวจหรือ build จาก path กลาง ๆ
+
+---
+
+# Code Review — 2026-12-04
+
+ขอบเขต: change request 2026-12-04 `link_other_org` (T39, T40) — ลิงก์ SharePoint ของอีกองค์กร (cross-tenant)
+ไฟล์ที่ตรวจ: `src/uat_tracker/services/projects.py`, `src/uat_tracker/services/sharepoint_link.py`, `src/uat_tracker/ui/i18n.py`,
+`src/uat_tracker/ui/projects.py`, `src/uat_tracker/ui/screens/settings.py`, `tests/test_excel_link.py`, `tests/test_excel_link_i18n.py`,
+`tests/test_sharepoint_link.py`, `tests/test_link_other_org.py` (ใหม่) และ section 2026-12-04 ใน `docs/spec.md` / `docs/design.md` / `docs/tasks.md`
+ผล QA ที่รายงาน: 1166 passed / 7 failed (baseline เดิมบน HEAD ไม่เกี่ยวกับงานนี้)
+
+## สรุป
+**ต้องแก้** — 🔴 1, 🟡 2, 🟢 4
+
+สิ่งที่ตรวจแล้วถูกต้อง:
+- กติกา X-2 ตรง spec: ตัดสินที่จุดเดียว (`resolve_link` เมื่อ `best is None`) → `resolve_file_link` ได้ผลเดียวกันผ่าน `except AttachmentDirError` ตัวท้าย; ลำดับ `link_invalid` / `link_sharing` / `link_not_xlsx` อยู่ก่อนทั้งหมด (AC-X8); library ว่าง หรือ library ทุกตัวไม่มี host → `lib_orgs` ว่าง → `link_not_synced` (AC-X6)
+- `host` จาก `link_location` เป็น `parts.hostname.casefold()` อยู่แล้ว และ `_namespace` ก็ casefold host → `link_tenant` เทียบแบบ case-insensitive ถูกต้อง, ไม่มี port ปน (ใช้ `hostname`)
+- `synced_libraries()` ถูกเรียกครั้งเดียว (`libs` เก็บก่อน loop) มี test ยืนยัน
+- `org` / `orgs` เป็น keyword-only มีค่า default `""` → ทุกจุดสร้าง exception เดิมไม่ต้องแก้; `resolve_file_link` ส่ง `exc.org` / `exc.orgs` ต่อ และ `path` ยังเป็นลิงก์ที่ clean แล้ว (AC-X2)
+- `t()` = `str.format(**kw)` → kwargs เกินไม่กระทบข้อความเดิม (มี test `test_ac_x13_extra_kwargs_do_not_change_old_texts`); ค่า `org` ที่มาจากลิงก์ของผู้ใช้ถูกแทนค่าเป็นข้อความธรรมดา (format ไม่ตีความซ้ำ) ไม่มีช่อง format injection
+- UI: `link_error_text` ครอบคลุม import / relink (ทั้งก่อน confirm และใน worker `failed`), Settings ทั้ง 2 จุด → `confirm` ไม่ถูกเรียกเมื่อ resolver raise; service ไม่บันทึกอะไรเพราะ error เกิดก่อนเขียน (AC-X9)
+- i18n 2 key ใหม่มี `{p}` / `{org}` / `{orgs}` ครบทั้ง EN/TH, มี `Add an account`, อ้างชื่อปุ่มตามค่าจริงของ `proj.import` / `proj.relink` / `proj.att_choose`; `*_link_not_synced` ไม่เปลี่ยน (AC-X11..X13)
+- ไม่มี literal `ExcelLinkError("link_other_org"` / `_file_error("link_other_org"` (regex test เดิมยังมีความหมาย); test เดิม 3 ไฟล์ที่แก้ เปลี่ยนเฉพาะตามที่หัวหน้าอนุมัติ (host `t-my` tenant เดียวกัน / snapshot ยกเว้น key ใหม่) เจตนาเดิมยังอยู่
+- test ใหม่ assert จริงทุกข้อ (code, org, orgs, path, สถานะ DB, ข้อความ UI, จำนวนครั้ง confirm/error) ครอบคลุม AC-X1..X13 ครบ และไม่อ่าน registry จริง (autouse `boom`)
+- Scope: ไม่มีงานเกิน spec (helper `_other_org_error` แยกออกมาจาก `resolve_link` ต่างจาก design เล็กน้อยแต่ผลเหมือนกัน)
+
+## 🔴 Critical (ต้องแก้ก่อน merge)
+- [src/uat_tracker/services/sharepoint_link.py:138, tests/test_link_other_org.py:25-32 และอีก ~50 จุดในไฟล์เดียวกัน, docs/spec.md:1005,1011,1030-1037, docs/design.md (section 2026-12-04)] **ชื่อ tenant จริงของบริษัทและของลูกค้าหลุดเข้าไฟล์ที่ track ใน git** — `fabrikam` / `fabrikam-my.sharepoint.com` / `u_fabrikam_com` (tenant ของบริษัทเอง) และ `northwind` / `Northwind-my.SharePoint.com` / `v_northwind_com` (tenant ขององค์กรภายนอกจากเหตุการณ์จริง) รวมถึงคำบรรยายเหตุการณ์จริงใน spec — ตรวจแล้ว `git grep -i "fabrikam\|northwind" HEAD` = 0 รายการ แปลว่ารอบนี้เป็นครั้งแรกที่นำเข้ามา — ผลกระทบ: repo นี้ push ขึ้น GitHub และผู้ใช้เคย scrub history (2026-11-11) เพื่อเอาข้อมูลบริษัทออก ถ้า commit ตามนี้ ต้อง rewrite history ซ้ำ และเปิดเผยว่าบริษัททำงานกับองค์กรภายนอกใด — แนวทางแก้: เปลี่ยนเป็นชื่อสมมติทั้งหมด เช่น `fabrikam` / `fabrikam-my.sharepoint.com` / `u_fabrikam_example` แทน `fabrikam` และ `northwind` (หรือ `contoso` ซึ่งใช้อยู่แล้วใน test) แทน `northwind` ใน docstring ของ `link_tenant`, test ใหม่ทั้งไฟล์ และ section 2026-12-04 ของ spec/design (คำบรรยายเหตุการณ์ใน spec ใช้ "tenant ลูกค้า" / "tenant ของเรา" แทนชื่อจริง); ลบ `tests/__pycache__/test_link_other_org*.pyc` ไม่จำเป็น (ถูก ignore แล้ว) แต่ควรตรวจ `git grep -i "fabrikam\|northwind"` = 0 ก่อน commit
+
+## 🟡 Warning (ควรแก้)
+- [src/uat_tracker/services/sharepoint_link.py:144-153 (`_other_org_error`)] library ที่ไม่ใช่ SharePoint เช่น OneDrive ส่วนตัว (consumer) ที่ `UrlNamespace` = `https://d.docs.live.net/<cid>/` ถูกนับเป็น tenant `d` — สถานการณ์จริง: เครื่องที่ sync ทั้ง OneDrive ของบริษัทและ OneDrive ส่วนตัว วางลิงก์ของอีกองค์กร → ข้อความ "OneDrive on this PC syncs only `<บริษัท>, d`" ซึ่งงงสำหรับผู้ใช้; ถ้าเครื่องมีแค่ OneDrive ส่วนตัว ลิงก์ขององค์กรตัวเองจะได้ `link_other_org` "syncs only d" แทน `link_not_synced` (ข้อความยังพอใช้ได้เพราะวิธีแก้ข้อ 3 แนะนำ Add an account แต่ชื่อ `d` ไม่มีความหมาย) — ผลลัพธ์ไม่ผิดร้ายแรงและ Q1 ตัดสินให้ใช้ label แรกกับทุก host แต่ไม่ได้พิจารณากรณีนี้ — แนวทางแก้ (ถามผู้ใช้ก่อนเพราะเป็นการตีความ Q1): ข้าม host `*.docs.live.net` ตอนคำนวณ `lib_orgs` หรือแสดงเป็น "OneDrive (personal)"; อย่างน้อยเพิ่มหมายเหตุใน design "ความเสี่ยง"
+- [tests/test_link_other_org.py:588 (`test_ac_x10_link_error_text`)] เรียก `i18n.set_lang("en")` ตรง ๆ โดยไม่คืนค่าเดิม (test อื่นในไฟล์ใช้ fixture `lang` ที่คืนค่า) — สถานการณ์: ถ้าภาษาก่อนหน้าเป็น `th` test ถัดไปในชุด (ไฟล์อื่นที่พึ่งภาษา default) อาจได้ภาษาผิดขึ้นกับลำดับการรัน → flaky ข้ามไฟล์ — แนวทางแก้: ใช้ fixture `lang` แทน
+
+## 🟢 Suggestion (ทางเลือก)
+- [src/uat_tracker/services/sharepoint_link.py:183-193 (`_file_error`)] ข้อความ `link_other_org` (EN) ซ้ำกับ `_other_org_error` ทุกตัวอักษร — ถ้าแก้ถ้อยคำที่หนึ่งต้องจำแก้อีกที่; อาจใช้ `str(exc)` ของ `AttachmentDirError` ต่อ หรือแยกเป็นฟังก์ชัน `_other_org_message(org, orgs, text)` (ระวังไม่ให้ชน regex test ของ T35)
+- [tests/test_link_other_org.py:497] `pytest.importorskip("PySide6.QtWidgets")` ระดับ module อยู่กลางไฟล์ → เครื่องที่ไม่มี PySide6 จะ skip **ทั้งไฟล์** รวม test AC-X1..X9/X11..X13 ที่ไม่ต้องใช้ Qt (pattern เดียวกับ `tests/test_excel_link.py:1174` จึงไม่ใช่ regression) — แยกส่วน UI ไปไฟล์ใหม่ หรือย้ายการ skip เข้า fixture `qapp`
+- [tests/test_link_other_org.py:401-402, 499-500] import กลางไฟล์ + `# noqa: E402` — ย้ายขึ้นหัวไฟล์ได้ (ยกเว้นส่วนที่ต้องอยู่หลัง importorskip)
+- [src/uat_tracker/services/sharepoint_link.py:135-141 (`link_tenant`)] multi-geo tenant (เช่น `<tenant>eur.sharepoint.com`) หรือ vanity domain จะถูกมองเป็นคนละองค์กร → ได้ `link_other_org` ทั้งที่องค์กรเดียวกัน — ยอมรับแล้วตาม Q1 แต่ควรมีหมายเหตุใน docstring ว่าเป็นการอนุมานจาก hostname เท่านั้น

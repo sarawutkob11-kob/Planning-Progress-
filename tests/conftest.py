@@ -78,7 +78,23 @@ DEF_ROWS = [
 ]
 
 
-def build_workbook(path: Path, uat=None, tp=None, defects=None, tp_header=None) -> Path:
+def _add_status_dv(ws, title: str, header: list) -> None:
+    """The right Status drop-down (same helper as the app), like a real file after the app set it.
+    A header the app cannot map (tests of bad headers) -> no drop-down, silently."""
+    from uat_tracker.excel.sheets import SHEETS
+    from uat_tracker.excel.status_validation import STATUS_KEY, set_openpyxl_status_dv, status_rule
+    from uat_tracker.parsing.headers import header_label, map_headers
+    sd = SHEETS[title]
+    try:
+        hmap = map_headers([header_label(h) for h in header], list(sd.fields), title, sd.blank_first_as)
+        col = hmap.columns[STATUS_KEY] + 1
+    except Exception:
+        return
+    set_openpyxl_status_dv(ws, col, status_rule(title))
+
+
+def build_workbook(path: Path, uat=None, tp=None, defects=None, tp_header=None, status_dv: bool = True) -> Path:
+    """status_dv=False: no Status drop-down (tests of the drop-down repair)."""
     wb = openpyxl.Workbook()
     other = wb.active
     other.title = "NLeadAccount"
@@ -90,6 +106,8 @@ def build_workbook(path: Path, uat=None, tp=None, defects=None, tp_header=None) 
         ws.append(header)
         for r in rows:
             ws.append(r)
+        if status_dv:
+            _add_status_dv(ws, title, header)
     wb.save(path)
     return path
 

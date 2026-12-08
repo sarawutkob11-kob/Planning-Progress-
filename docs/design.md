@@ -780,3 +780,235 @@ def _load(tmp_path: Path, text: str, name: str = "config.toml") -> Config: ...  
 - **default date window `2026-08-01..2027-03-31` ยังตายตัวในโค้ด** (Q3) ตอนนี้ผู้ใช้จะไม่เห็นค่านี้ใน config.toml อีก ถ้าโปรเจกต์ไม่ได้ตั้ง window ใน Settings วันที่นอกช่วงจะเข้า review queue โดยผู้ใช้ไม่รู้ว่ามาจาก config — เป็นพฤติกรรมเดิม แจ้งไว้เพื่อ change request ภายหลัง; ข้อความ `services/edits.py:98` ที่บอก "change the window in config.toml" ยังถูกต้อง (เติม `[rules]` ได้) แต่ผู้ใช้จะต้องไปดูไฟล์ full ซึ่งไม่อยู่ใน zip (Q2) — นอก scope
 - **ผู้ใช้ zip ไม่มีไฟล์ full** (Q2) Admin ต้องเอาไฟล์จาก repo เอง read-me จึงบอกให้ติดต่อผู้ดูแลระบบ
 - `PART_Hardening.md` / `docs/review.md` อ้าง `config.example.toml` เป็นบันทึกประวัติ ไม่แก้
+
+---
+
+# 2026-12-04 — dropdown Status ในไฟล์ Excel (3 ชีต)
+
+อ้างอิง: `docs/spec.md` section "2026-12-04 — Change request: dropdown Status ในไฟล์ Excel (3 ชีต)" (V-1..V-9, AC-V1..AC-V18) ผู้ใช้อนุมัติตามข้อแนะนำทุกข้อ: **Q1** ทั้งคอลัมน์ใต้ header (`<col>2:<col>1048576`); **Q2** title `Invalid Status`, message `Choose a Status from the list: <list>`; **Q3** ตรวจทุก import / auto sync จาก snapshot เขียนเฉพาะเมื่อไม่ครบ; **Q4** ชีต protect -> ข้าม + warning ใน sync log ไม่เข้าคิว retry; **Q5** template โปรเจกต์ใหม่ + blank form มี dropdown ด้วย (อนุมัติแก้ test เดิม `tests/test_projects.py:120`, `tests/test_t15_template_docs.py:68`); **Q6** Status ว่างได้
+
+## ภาพรวมแนวทาง
+1. **กฎแหล่งเดียว** module ใหม่ `excel/status_validation.py` (ไม่ import `writer.py` เพื่อกัน import วน) เก็บ: กฎต่อชีต (`StatusRule` สร้างจาก `parsing.status.TASK_STATUSES` / `DEFECT_STATUSES` **ตอนเรียก** ไม่ copy ค่า), ตัวช่วย openpyxl (สร้าง DV / ตรวจว่าครบ / ตัดคอลัมน์ Status ออกจาก DV เดิม) และฟังก์ชันตรวจ snapshot (อ่าน XML ใน zip ตรง ๆ) ทุกที่ (template, `OpenpyxlSheet`, การตรวจ snapshot, conftest) ใช้ตัวเดียวกัน
+2. **ตรวจ (อ่านอย่างเดียว)** ใน `run_import` หลัง `read_sheets`: ใช้ตำแหน่งคอลัมน์ Status ที่ `read_sheets` หาได้อยู่แล้ว (รวม header override) ตรวจ DV จาก **snapshot** แล้วบันทึกผลลง setting `sync.status_dv` ของโปรเจกต์ (ใน transaction เดียวกับ import) — import ไม่เปิด / ไม่เขียนไฟล์จริงเหมือนเดิม ทุกทางที่ import (Import from Excel, import โปรเจกต์, cli, auto sync, Relink -> pull ถัดไป) จึงได้ผลตรวจเหมือนกัน
+3. **ซ่อม (V-4a)** ใน `SyncService.pull()` หลัง import (และทุกครั้งที่ `pull()` ถูกเรียกแม้ไฟล์ไม่เปลี่ยน เพื่อรับงานจาก manual import และรอบ retry) ถ้า setting บอกว่าไม่ครบ -> `file_lock` -> `backup` -> `write_status_validation(opener, ...)` (validation-only ไม่ตรวจ row, ไม่เขียน App ID) -> save -> read-back `pull(force=True)` ทางเดียวกับ write-back เดิม
+4. **Write-back (V-4b)** `write_workbook` เรียก `ensure_status_validation` **หลัง** `apply_writes` (หลัง insert row แล้ว ช่วงจึงไม่ถูกเลื่อน / ตัด) ในรอบเปิดไฟล์เดียวกัน save ครั้งเดียว; ถ้าครบอยู่แล้วไม่แก้อะไร (ไม่ทำให้ save เพิ่ม)
+5. **COM** ตั้งค่าบน range `Cells(2,c):Cells(1048576,c)` เท่านั้น: `Validation.Delete()` (Excel ลบเฉพาะเซลล์ใน range — DV ที่ครอบหลายคอลัมน์เหลือส่วนนอก Status เอง = V-5) แล้ว `Validation.Add(...)` ใช้ list separator ของเครื่อง (ดูหัวข้อ Formula1 ด้านล่าง) ทุก method ผ่าน `_busy_retry` เดิม
+6. **ไม่เปลี่ยน schema** ใช้ตาราง settings เดิม (2 key ใหม่) และ sync log เดิม (`kind="write"`)
+
+เหตุผลที่ไม่ทำแบบอื่น: (ก) ตรวจผ่าน COM ทุก pull = เปิด Excel ทุก sync ช้าและขัด V-3; (ข) openpyxl `load_workbook(read_only=False)` อ่าน DV ได้แต่ต้องโหลดทั้ง workbook ทุก pull (ไฟล์จริงมีรูป / หลายชีต) — อ่าน `<dataValidation>` จาก XML ใน zip เร็วกว่าและไม่แตะ reader เดิม; (ค) ซ่อมเฉพาะใน `flush` (ไม่ใช่ `pull`) จะไม่ผ่าน AC-V8 และไฟล์ที่ไม่มีการแก้จากแอปจะไม่ถูกซ่อม (Q3)
+
+## Formula1 ผ่าน COM กับ list separator (ข้อจำกัดใน spec)
+- ในไฟล์ (XML) Excel เก็บรายการเป็น `"A,B,C"` คั่น comma เสมอ ไม่ขึ้นกับ locale -> การตรวจ snapshot / openpyxl เทียบ `formula1 == '"' + ",".join(items) + '"'` ได้ตรง ๆ
+- แต่ `Validation.Add(Formula1=...)` ผ่าน COM ตีความ **ตาม locale ของ UI** (เหมือนพิมพ์ในกล่อง Data Validation) บนเครื่องที่ list separator เป็น `;` ถ้าส่ง `"A,B,C"` Excel จะได้รายการเดียวชื่อ `A,B,C` (ไม่ error) -> dropdown ผิดแบบเงียบ
+- **วิธีที่ใช้:** `ComSheet` อ่าน separator ของเครื่องจาก `ws.Application.International(XL_LIST_SEPARATOR)` (`XL_LIST_SEPARATOR = 5` = `xlListSeparator`) แล้วส่ง `Formula1 = sep.join(items)` (ไม่มีเครื่องหมายคำพูด) ถ้าอ่านไม่ได้ (error ที่ไม่ใช่ busy) หรือได้ค่าว่าง -> ใช้ `","`
+  - `status_rule()` ตรวจตอนสร้างกฎ: ไม่มีค่าใดมี `,` หรือ `;` และ `len(list_text) < 255` (ขีดจำกัด Formula1) ไม่เช่นนั้น `ValueError` (ป้องกันวันที่มีคนแก้ค่าคงที่)
+  - **ตรวจซ้ำแบบปลอดภัย 2 ชั้น:** (1) `ComSheet.status_validation_ok` เทียบรายการโดย split ด้วย `,` / `;` / separator ของเครื่อง (เพราะค่า `Validation.Formula1` ที่อ่านกลับผ่าน COM ก็เป็นรูปแบบ local) (2) หลังซ่อมสำเร็จ read-back `pull(force=True)` ตรวจ snapshot ที่ Excel save แล้ว (XML = รูปแบบกลาง) ถ้าชีตที่เพิ่งตั้งยังไม่ผ่าน -> log `failed` "Status drop-down was set on X but is not right when the file is read back" และ **ไม่ซ่อมซ้ำกับไฟล์เวอร์ชันนั้น** (guard ด้วย sha ดูด้านล่าง) -> ไม่วนซ่อม ไม่สร้าง backup ซ้ำทุก poll
+  - **architect ไม่มี Excel จริงให้ทดสอบในรอบนี้** — T49 มีขั้นตอน manual บนเครื่อง Windows จริง: ตั้ง Region > Additional settings > List separator = `;` แล้วสั่งซ่อม 1 ไฟล์ demo ตรวจว่า dropdown มี 4 / 6 ค่าแยกกัน และ snapshot ผ่านการตรวจ; ทำซ้ำด้วย `,` ถ้าผลกับ `;` ไม่ใช่ 4 / 6 ค่า (คือ Excel ใช้ comma เสมอ) ให้หยุดและรายงานหัวหน้า (แก้ได้โดยบังคับ `","` ใน `_list_separator` จุดเดียว)
+
+## ไฟล์ที่สร้าง / แก้
+
+| ไฟล์ | สิ่งที่เปลี่ยน |
+|---|---|
+| `src/uat_tracker/excel/status_validation.py` (ใหม่) | ค่าคงที่, `StatusRule`, `status_rule`, `status_ref`, `new_openpyxl_dv`, `dv_matches`, `column_ok`, `remove_column`, `set_openpyxl_status_dv`, `StatusDvCheck`, `check_snapshot`, `status_dv_message` |
+| `src/uat_tracker/excel/writer.py` | `SheetLike` + 3 method; `ComSheet` / `OpenpyxlSheet` implement; `WriteReport` + 2 field; `StatusDvReport`, `ensure_status_validation`; `write_workbook(..., *, status_dv=True)`; `write_status_validation` ใหม่ |
+| `src/uat_tracker/services/importer.py` | `S_STATUS_DV`; หลัง `read_sheets` ตรวจ snapshot แล้วบันทึก setting (เฉพาะเมื่อ source คือ `cfg.excel_path`) ไม่ทำให้ import fail |
+| `src/uat_tracker/services/sync.py` | `S_STATUS_DV_RETRY`; flag `_in_write`; `pull()` เรียก `_repair_status_dv`; `_flush` / `init_ids` ตั้ง flag + ต่อข้อความ log; `status()` รวม error ของงานซ่อม |
+| `src/uat_tracker/services/project_template.py` | `_build_workbook` ใส่ Status DV ทั้ง 3 ชีต (ทั้ง `create_workbook` และ `export_blank_form` ได้ผ่านฟังก์ชันนี้) |
+| `tests/conftest.py` (qa-tester, **ต้องอนุมัติ** ดูความเสี่ยงข้อ 1) | `build_workbook(..., status_dv: bool = True)` ใส่ Status DV ที่ถูกต้องให้ไฟล์ fixture โดย default |
+| `tests/test_projects.py:120`, `tests/test_t15_template_docs.py:68` (qa-tester, อนุมัติแล้ว) | เปลี่ยนจาก "DV ของ Test Progress มีตัวเดียว" เป็น "Traffic Light DV `'"On track,At risk of delay,Delayed"'` ยังอยู่ (ครอบ `F2:F1048576` เดิม)" |
+| `tests/test_status_dropdown.py` (ใหม่, qa-tester) | AC-V1..V17 |
+| ไม่แตะ | `excel/reader.py`, `parsing/status.py`, `excel/sheets.py`, `tools/build_template.py`, `resources/project_template.json`, UI, config |
+
+## Interface สำคัญ
+
+### `excel/status_validation.py`
+```python
+from openpyxl.worksheet.datavalidation import DataValidation
+from ..parsing import status as status_mod          # อ่าน status_mod.TASK_STATUSES ตอนเรียก (AC-V1 monkeypatch)
+from .sheets import DEFECT_LIST, TEST_PROGRESS, UAT_PLAN
+
+XL_MAX_ROW = 1_048_576
+FIRST_ROW = 2
+ERROR_TITLE = "Invalid Status"
+STATUS_KEY = "status"                                # field key ใน SHEETS
+
+@dataclass(frozen=True)
+class StatusRule:
+    sheet: str
+    items: tuple[str, ...]
+    @property
+    def list_text(self) -> str: ...                  # ",".join(items)  (รูปแบบในไฟล์)
+    @property
+    def formula1(self) -> str: ...                   # '"' + list_text + '"'  (openpyxl / XML)
+    @property
+    def error_message(self) -> str: ...              # "Choose a Status from the list: " + ", ".join(items)
+
+def status_rule(sheet: str) -> StatusRule: ...
+    # UAT Plan / Test Progress -> TASK_STATUSES, Defect List -> DEFECT_STATUSES; ชีตอื่น KeyError
+    # ValueError ถ้าค่ามี "," หรือ ";" หรือ len(list_text) >= 255
+
+def status_ref(col: int) -> str: ...                 # 1-based -> "I2:I1048576"
+
+def new_openpyxl_dv(rule: StatusRule, col: int) -> DataValidation: ...
+    # type="list", formula1=rule.formula1, allow_blank=True, showErrorMessage=True, errorStyle="stop",
+    # errorTitle=ERROR_TITLE, error=rule.error_message, showDropDown ไม่ตั้ง (True = ซ่อนลูกศรใน OOXML), sqref=status_ref(col)
+
+def dv_matches(dv: DataValidation, rule: StatusRule) -> bool: ...
+    # type == "list", formula1 == rule.formula1, errorStyle in (None, "stop"), showErrorMessage, allow_blank,
+    # not showDropDown  (ไม่ตรวจข้อความ error — Excel เก็บตามที่ตั้ง)
+
+def column_ok(dvs: Iterable[DataValidation], col: int, rule: StatusRule) -> bool: ...
+    # "ครบ" = มี DV ที่ dv_matches และมี CellRange เดียวใน sqref ที่ครอบ (col, 2..1048576) ทั้งช่วง
+    #         และไม่มี DV อื่นที่ intersect คอลัมน์ col แถว >= 2
+
+def remove_column(sqref: str | MultiCellRange, col: int) -> MultiCellRange: ...
+    # ตัดเซลล์ (col, แถว >= 2) ออก: CellRange ที่ครอบ col แยกเป็นซ้าย [min_col..col-1], ขวา [col+1..max_col]
+    # และแถว 1 ของ col (ถ้า min_row == 1) ช่วงที่ไม่โดน col คงเดิม
+
+def set_openpyxl_status_dv(ws, col: int, rule: StatusRule) -> None: ...
+    # DV เดิมที่ intersect -> sqref = remove_column(...); ว่างแล้วลบ DV ออกจาก ws.data_validations;
+    # แล้ว ws.add_data_validation(new_openpyxl_dv(rule, col))  (ใช้ใน OpenpyxlSheet, template, conftest)
+
+@dataclass(frozen=True)
+class StatusDvCheck:
+    missing: tuple[str, ...]                         # ชีตที่ยังไม่ครบ (รวมชีต protect)
+    protected: tuple[str, ...]                       # ชีตที่มี <sheetProtection sheet="1|true">
+
+def check_snapshot(snapshot: Path, status_cols: dict[str, int]) -> StatusDvCheck: ...
+    # status_cols: ชื่อชีต -> คอลัมน์ Status 1-based. เปิดเฉพาะ snapshot ด้วย zipfile:
+    # xl/workbook.xml (<sheet name r:id>) + xl/_rels/workbook.xml.rels (Id -> Target) -> path ชีต;
+    # ElementTree.iterparse ชีตนั้น เก็บ {main}dataValidation -> DataValidation.from_tree(el) และ {main}sheetProtection;
+    # clear element ระหว่างทาง (ไฟล์ใหญ่). DV ใน extLst (x14) ไม่นับ. ไม่ใช้ opener / ไม่แตะไฟล์จริง
+
+def status_dv_message(set_on: Sequence[str], skipped: Sequence[tuple[str, str]]) -> str: ...
+    # "Status drop-down set on: UAT Plan, Defect List" + "; Status drop-down not set on Test Progress: sheet is protected"
+```
+
+### `excel/writer.py`
+```python
+XL_LIST_SEPARATOR = 5                                # Application.International(xlListSeparator)
+XL_VALIDATE_LIST, XL_VALID_ALERT_STOP, XL_BETWEEN = 3, 1, 1
+
+class SheetLike(Protocol):                           # + 3 method
+    def is_protected(self) -> bool: ...
+    def status_validation_ok(self, col: int, rule: StatusRule) -> bool: ...
+    def set_status_validation(self, col: int, rule: StatusRule) -> None: ...
+
+class ComSheet:
+    def _status_range(self, col): ...                # ws.Range(ws.Cells(2, col), ws.Cells(XL_MAX_ROW, col))
+    @_busy_retry
+    def is_protected(self) -> bool: ...              # bool(ws.ProtectContents)
+    @_busy_retry
+    def status_validation_ok(self, col, rule) -> bool: ...
+        # v = range.Validation; Type == 3, AlertStyle == 1, ShowError, IgnoreBlank, InCellDropdown, และ
+        # re.split(r"[,;]|<sep>", Formula1) == list(rule.items). Excel raise (0x800A03EC) เมื่อ range ไม่มี /
+        # มี validation ปนกัน -> คืน False; error ที่ is_busy_error -> raise ต่อ (ให้ com_call retry)
+    def _list_separator(self) -> str: ...            # str(ws.Application.International(5)) หรือ "," (ดูหัวข้อ Formula1)
+    @_busy_retry
+    def set_status_validation(self, col, rule) -> None: ...
+        # v = range.Validation; v.Delete(); v.Add(3, 1, 1, sep.join(rule.items))   # positional: Type, AlertStyle, Operator, Formula1
+        # v.IgnoreBlank = True; v.InCellDropdown = True; v.ShowError = True
+        # v.ErrorTitle = ERROR_TITLE; v.ErrorMessage = rule.error_message
+        # ทั้ง method ถูก retry ทั้งก้อนเมื่อ busy (Delete + Add ซ้ำได้ ผลเหมือนเดิม) — ห้ามแตะ range คอลัมน์อื่น
+
+class OpenpyxlSheet:                                 # tests only
+    def is_protected(self) -> bool: ...              # bool(ws.protection.sheet)
+    def status_validation_ok(self, col, rule) -> bool: ...   # column_ok(ws.data_validations.dataValidation, col, rule)
+    def set_status_validation(self, col, rule) -> None: ...  # set_openpyxl_status_dv(ws, col, rule)
+
+@dataclass
+class WriteReport:                                   # + 2 field (default ว่าง — ของเดิมไม่กระทบ)
+    status_dv_set: list[str] = field(default_factory=list)
+    status_dv_skipped: list[tuple[str, str]] = field(default_factory=list)   # (sheet, reason)
+
+@dataclass
+class StatusDvReport:
+    set_on: list[str] = field(default_factory=list)
+    skipped: list[tuple[str, str]] = field(default_factory=list)
+
+def ensure_status_validation(book: BookLike, sheet_defs: dict[str, SheetDef]) -> StatusDvReport: ...
+    # ต่อชีต: header_values -> header_label -> map_headers(sd) -> col = columns["status"] + 1; rule = status_rule(name)
+    # status_validation_ok -> ข้าม (ไม่แก้); is_protected -> skipped (name, "sheet is protected");
+    # set_status_validation: WriterError (WorkbookBusy จาก com_call) raise ต่อ; Exception อื่น -> skipped
+    # (name, f"Excel refused: {exc}") ชีตอื่น / ค่าเซลล์ทำต่อ (ไม่ให้ปัญหา validation บล็อก write-back เดิม)
+
+def write_workbook(opener, path, sheet_defs, writes, rows, *, status_dv: bool = True) -> WriteReport: ...
+    # report = apply_writes(...)  (ไม่แก้ apply_writes)
+    # if status_dv: r = ensure_status_validation(book, sheet_defs) -> report.status_dv_set / _skipped
+    # save เมื่อ written or ids_written or id_column_added or status_dv_set   (ครบแล้ว + ไม่มี writes -> ไม่ save, AC-V6)
+    # except mapping / close เหมือนเดิม
+
+def write_status_validation(opener, path: Path, sheet_defs: dict[str, SheetDef]) -> StatusDvReport: ...
+    # validation-only (V-4a): เปิด -> ensure_status_validation -> save เมื่อ set_on -> close (finally)
+    # ไม่เรียก _check_rows_unmoved / ไม่เขียน App ID (ไม่ fail ด้วย RowsMoved); except mapping เหมือน write_workbook
+```
+
+### `services/importer.py`
+```python
+S_STATUS_DV = "sync.status_dv"     # JSON {"sha": str, "missing": [sheet...], "protected": [sheet...]} หรือ None = ครบ
+```
+ใน `run_import` หลัง `data = read_sheets(...)`:
+- `cols = {name: d.headers.columns["status"] + 1 for name, d in data.items()}` -> `check_snapshot(snapshot, cols)` ใน `try/except Exception` (log warning, **ไม่ทำให้ import fail**, ไม่บันทึก setting รอบนั้น)
+- บันทึกใน `with repo.transaction()` เดียวกับ `_sync_sheet`: `set_setting(S_STATUS_DV, json.dumps({...}) if check.missing else None)` **เฉพาะเมื่อ** `source` คือ `cfg.excel_path` (เทียบ `os.path.normcase(resolve())`) — cli `import --source <อื่น>` ไม่ทำให้ไปซ่อมไฟล์ของโปรเจกต์ผิดเวอร์ชัน
+
+### `services/sync.py`
+```python
+S_STATUS_DV_RETRY = "sync.status_dv_retry"
+# JSON {"attempts": int, "first_failed_at": iso|None, "next_attempt_at": iso|None, "last_error": str,
+#       "done_sha": str|None, "warned_sha": str|None}
+
+class SyncService:
+    _in_write: bool = False          # True ระหว่าง _flush / init_ids / งานซ่อม (ถือ file_lock อยู่) -> pull() ไม่ซ่อม (กัน lock ซ้อน)
+
+    def pull(self, force: bool = False) -> ImportResult | None: ...
+        # เดิม + : if not S_PAUSED: res = (import เดิม ถ้า force หรือไฟล์เปลี่ยน, ไม่งั้น None)
+        #           if not self._in_write: self._repair_status_dv(fresh=res is not None)
+        #           return res      (ค่าที่คืนเหมือนเดิมทุกกรณี; exception ของ import เดิมยัง raise เหมือนเดิม)
+
+    def _repair_status_dv(self, fresh: bool) -> None: ...   # ห้าม raise ออก (AC-V14)
+```
+ลำดับใน `_repair_status_dv`:
+1. อ่าน `S_STATUS_DV`; ไม่มี -> ลบ `S_STATUS_DV_RETRY` (ถ้ามี) แล้วจบ
+2. `to_fix = missing - protected`; ถ้ามี `protected` และ `warned_sha != sha` -> `_log("write", "warning", "Status drop-down not set on <sheets>: sheet is protected")` แล้วเก็บ `warned_sha` (Q4: ไม่เข้าคิว retry, log ครั้งเดียวต่อเวอร์ชันไฟล์)
+3. `to_fix` ว่าง -> จบ; `S_PAUSED` / `S_BLOCKED` / `conflict_copies()` มี -> จบ ไม่เขียน (ไม่ตั้ง blocked เอง ปล่อยให้ `_flush` ทำตามเดิม)
+4. `done_sha == sha` -> จบ (ลองกับไฟล์เวอร์ชันนี้แล้ว ไม่วนซ่อม)
+5. รอบ retry: ถ้า `not fresh` และ (`next_attempt_at` > now หรือ (`attempts > 0` และ `next_attempt_at is None` = ยอมแพ้แล้ว รอไฟล์เปลี่ยน)) -> จบ; `fresh` (ไฟล์เปลี่ยน) ลองทันทีเหมือน `retry_now`
+6. `with file_lock(...)` (ได้ `SyncBusy` -> จบเงียบ ๆ ลองใน pull ถัดไป), `_in_write = True`:
+   `backup = self.backup("before setting the Status drop-down")` **ก่อน** `write_status_validation(self.opener, self.path, defs)` (`defs` = `with_overrides(...)` เหมือน `_flush`)
+   - `WorkbookLocked` / `WorkbookBusy` -> `attempts += 1`, `next_attempt_at` = `first_failed_at + retry_minutes[attempts-1]` แบบเดียวกับ `_retry`; เกินรายการ -> `next_attempt_at = None`, `_log("write", "error", ...)` และ `_alert` ครั้งเดียวต่อ episode ผ่าน `S_ERROR_ALERTED` เดิม (title "Excel sync error: Status drop-down not set for 30 minutes"); ไม่ยอมแพ้ -> `_log("write", "retry", ...)`
+   - `WriterError` อื่น / `HeaderError` / `Exception` -> `_log("write", "failed", ...)` + `done_sha = sha` (ไม่วน)
+   - สำเร็จ -> `_log("write", "ok", status_dv_message(...))` (มีบรรทัดเฉพาะเมื่อ set_on หรือ skipped ไม่ว่าง), ลบสถานะ retry, `S_ERROR_ALERTED = None`; แล้ว read-back `self.pull(force=True)` (ยังถือ lock, `_in_write` True); ถ้า setting ใหม่ยังมีชีตใน `set_on` -> `_log("write", "failed", "... not right when the file is read back ...")`; เก็บ `done_sha` = sha ใหม่ใน setting ไม่ว่าผลจะเป็นอย่างไร
+   - `finally: _in_write = False`
+
+`_flush` / `init_ids`: ตั้ง `_in_write = True` ตลอดช่วงที่ถือ lock (`try/finally`); `pull()` ภายในจึงไม่ซ่อม (write-back ทำ ensure เองอยู่แล้ว) และ read-back หลังเขียนจะอัปเดต `S_STATUS_DV` เป็น `None`
+- `_flush`: ข้อความ log เดิม + `"; " + status_dv_message(...)` เฉพาะเมื่อ `report.status_dv_set` / `_skipped` ไม่ว่าง (ไฟล์ที่ครบแล้วข้อความเหมือนเดิมทุกตัวอักษร)
+- `init_ids`: `write_workbook(..., status_dv=not self.repo.get_setting(S_PAUSED))` (AC-V15: ตอน paused ไม่ใส่ DV; การเขียน App ID ตอน paused เป็นพฤติกรรมเดิม ไม่เปลี่ยน) ข้อความ log ต่อแบบเดียวกัน; `WriterError` path เดิม
+- `status()`: งานซ่อมที่ยอมแพ้ (`attempts > 0` และ `next_attempt_at is None` และยังมี `S_STATUS_DV`) นับเป็น `"error"` (ลำดับความสำคัญเดิม paused > blocked > error) และ `last_error` ใช้ของงานซ่อมถ้าไม่มีของคิวเดิม
+
+### `services/project_template.py`
+ใน `_build_workbook` หลังวน `sd["validations"]` ของ template: `col = map_headers([header_label(h) for h in heads], list(SHEETS[name].fields), name, SHEETS[name].blank_first_as).columns["status"] + 1` แล้ว `set_openpyxl_status_dv(ws, col, status_rule(name))` (ถ้า template JSON ในอนาคตมี DV บนคอลัมน์ Status อยู่แล้ว `set_openpyxl_status_dv` จะตัดออกให้เหลือตัวเดียว) Traffic Light DV ไม่เปลี่ยน
+
+## แนวทาง test (qa-tester)
+- ไฟล์ใหม่ `tests/test_status_dropdown.py`; ข้อมูลสมมติ (`App-A`, `Tester One`, `pmo@example.com`); ตรวจผลด้วย `openpyxl.load_workbook(path)[sheet].data_validations.dataValidation`
+- workbook ที่ไม่มี DV: `build_workbook(path, status_dv=False)` (หลังแก้ conftest); คอลัมน์ Status ของ fixture: UAT Plan คอลัมน์ที่ `map_headers` เลือก (fixture มี "Status" ซ้ำ 2 คอลัมน์) — หาโดย `map_headers` ห้าม hard-code ตัวอักษร
+- AC-V7: snapshot แต่ละแบบสร้างด้วย openpyxl (`DataValidation(..., errorStyle="warning")`, `sqref="H2:H100"`, formula1 ผิด) เรียก `check_snapshot` ตรง ๆ และ monkeypatch opener ให้ fail ถ้าถูกเรียก
+- AC-V13 / V14: fake COM ws ต่อยอด pattern `QaComWs` + `Application.International(5)` คืน `","` (และอีกเคส `";"` ต้องได้ `Formula1 == "Not Start;In progress;Blocked;Complete"`) + `Range(a, b).Validation` ที่บันทึกการเรียก (`Delete`, `Add(*args)` positional -> map เป็น Type/AlertStyle/Operator/Formula1) และ busy ด้วย `_QaComError(QA_BUSY)` + `qa_no_sleep`
+- AC-V14 (ส่วน sync): opener ที่ raise `WorkbookLocked` / `WorkbookBusy` -> `pull()` ไม่ raise, ไฟล์ hash เท่าเดิม, `S_STATUS_DV_RETRY.attempts == 1`; เลื่อน `clock` ผ่าน `retry_minutes[0]` แล้ว `pull()` (ไฟล์ไม่เปลี่ยน) -> opener ถูกเรียกอีก
+- AC-V15 init_ids paused: ตรวจว่าไฟล์หลังเรียก **ไม่มี** Status DV (opener อาจถูกเรียกเพื่อ App ID ตามพฤติกรรมเดิม); pull / flush paused / blocked: opener ไม่ถูกเรียกเลย
+- AC-V16: แก้ 2 จุดที่อนุมัติ + test ใหม่ตรวจ 3 ชีตของ `create_workbook` และ `export_blank_form`
+
+## Data model / schema
+ไม่เปลี่ยน schema; settings ใหม่ 2 key ต่อโปรเจกต์ (`sync.status_dv`, `sync.status_dv_retry`) ใน `tracker.db` ของโปรเจกต์ (ตาราง settings เดิม); sync log ใช้ `kind="write"` result `ok` / `retry` / `error` / `failed` / `warning`
+
+## ความเสี่ยงและผลกระทบ
+1. **(ต้องให้ผู้ใช้อนุมัติก่อน T48) test เดิมจำนวนมากจะ fail ถ้า fixture ไม่มี Status DV** — `tests/conftest.py::build_workbook` สร้างไฟล์ไม่มี DV ดังนั้นหลังงานนี้ทุก `svc.pull()` ใน test เดิมจะมีการซ่อม 1 ครั้ง (backup เพิ่ม, opener ถูกเรียกเพิ่ม, sync log บรรทัดเพิ่ม, hash ไฟล์เปลี่ยน) ซึ่งขัดกับ assert เดิมใน `test_sync.py`, `test_bugfixes.py` (`mutating_opener` นับ calls, `sha(...) == disk`, `sync_events`), `test_hardening.py`, `test_t14_amber_label.py`, `test_status_labels.py`, `test_weekly.py`, `test_link_other_org.py`, `test_ui*.py` เป็นต้น (grep พบ assert เรื่อง backups / sync_events / calls 36 จุดใน 8 ไฟล์) **ข้อเสนอ:** แก้ `conftest.build_workbook` ให้ใส่ Status DV ที่ถูกต้องโดย default (`status_dv: bool = True`, ใช้ `set_openpyxl_status_dv` ตัวเดียวกับโค้ด; header ที่ map ไม่ได้ -> ข้ามเงียบ ๆ) = สภาพของไฟล์จริงหลังซ่อมแล้ว; test เดิมไม่ต้องแก้สักไฟล์ และ test ใหม่ส่ง `status_dv=False` ไม่มีทางอื่นที่ผ่าน AC-V8 (pull ต้องเขียน) โดยไม่แตะ fixture
+   - test ที่สร้าง workbook เองไม่ผ่าน `build_workbook` (`tests/test_excel_link.py` ใช้ `openpyxl.Workbook()`; `tests/test_projects.py` / `test_ui_relink_link.py` ใช้ template ซึ่งจะมี DV แล้วหลัง T46) ต้องรันดูใน T49 ถ้า fail เพราะซ่อม ให้รายงานหัวหน้า ห้ามแก้เอง
+2. **Formula1 / list separator** ดูหัวข้อด้านบน — ยังไม่ได้ทดสอบกับ Excel จริง มี guard ไม่วนซ่อม + manual check ใน T49
+3. **ไม่วนซ่อม** การซ่อมเปลี่ยนไฟล์ -> pull ถัดไปเห็นไฟล์ใหม่ ปกติตรวจผ่าน; ถ้าไม่ผ่าน (Excel ปฏิเสธ, separator ผิด) `done_sha` กันไม่ให้ลองซ้ำกับไฟล์เวอร์ชันเดิม แต่ถ้าผู้ใช้ save ไฟล์ใหม่จะลองอีก 1 ครั้งต่อเวอร์ชัน (backup 1 ไฟล์ต่อครั้ง) — ยอมรับได้และเห็นใน sync log
+4. **Excel ที่เปิดอยู่ (AutoSave on) ของ PMO** งานซ่อมเขียนเข้า Excel ที่เปิดอยู่ตามกลไกเดิม; ถ้าผู้ใช้กำลังพิมพ์ในเซลล์ -> busy -> retry; `Validation.Delete` + `Add` บน range ทั้งคอลัมน์ไม่เลื่อนแถว / ไม่แตะค่า (V-6)
+5. **ชีต protect ที่ snapshot ไม่บอก** (protect หลัง snapshot) -> `ensure` ตรวจ `ProtectContents` อีกชั้นแล้ว skipped; error COM อื่นจาก `Validation.*` ถูกจับต่อชีต -> write-back ค่าเซลล์ไม่ถูกบล็อก (แตกต่างจาก error อื่นใน `write_workbook` ที่กลายเป็น `WorkbookBusy`)
+6. **openpyxl `insert_cols` / `insert_rows` ไม่เลื่อน DV** (เฉพาะ test path) ถ้า App ID ถูกแทรกก่อนคอลัมน์ Status DV เก่าจะค้างที่คอลัมน์เดิม; ไฟล์จริง (COM) Excel เลื่อนให้เอง ใน fixture App ID อยู่หลัง Status ทุกชีต จึงไม่กระทบ
+7. **`ComSheet.status_validation_ok` กับ DV ที่ครอบหลายคอลัมน์และกฎตรงพอดี** COM จะบอกว่าครบ (ไม่แยก) — ยอมรับ (snapshot check ก็ถือว่าครบเพราะครอบทั้งช่วง)
+8. **manual import (UI / cli) ถือ `sync_locked`** ไม่ซ่อมทันที: บันทึก setting แล้ว SyncThread ซ่อมใน `pull()` รอบ poll ถัดไป (`poll_s`, default 60 s) หรือเมื่อไฟล์เปลี่ยน — ตรง Q3 แต่ไม่ใช่ "ทันที" หลังกดปุ่ม
+9. **`tools/build_template.py`** ถ้าวันหลังสร้าง template ใหม่จากไฟล์จริงที่มี Status DV แล้ว JSON จะมี DV ของ Status ติดมา — `set_openpyxl_status_dv` ตัดซ้ำให้ (ไม่แก้ tool ในรอบนี้)
+10. **performance** `check_snapshot` อ่าน XML 3 ชีตด้วย iterparse ต่อ import (ไม่โหลดเซลล์ลง memory); ไม่เปิด Excel เมื่อครบ

@@ -65,7 +65,12 @@ def test_new_project_xlsx_dropdown_and_cond_formats(base, tmp_path):
         db.close()
     wb = openpyxl.load_workbook(p["excel_path"])
     tp = wb["Test Progress"]
-    assert [dv.formula1 for dv in tp.data_validations.dataValidation] == ['"On track,At risk of delay,Delayed"']
+    # Traffic Light drop-down unchanged + Status drop-down (04-Dec-2026): exactly these two
+    tp_dvs = {dv.formula1: str(dv.sqref) for dv in tp.data_validations.dataValidation}
+    tl_col = openpyxl.utils.get_column_letter([c.value for c in tp[1]].index("Traffic Light") + 1)
+    st_col = openpyxl.utils.get_column_letter([c.value for c in tp[1]].index("Status") + 1)
+    assert tp_dvs == {'"On track,At risk of delay,Delayed"': f"{tl_col}2:{tl_col}1048576",
+                      '"Not Start,In progress,Blocked,Complete"': f"{st_col}2:{st_col}1048576"}
     rules = [r for cf in tp.conditional_formatting for r in cf.rules]
     assert len(rules) == 5
     by_formula = {r.formula[0]: r for r in rules if r.type == "cellIs"}

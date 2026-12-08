@@ -3,7 +3,7 @@ tools/build_template.py from a copy of 'UAT Planning.xlsx'). Approved 10-Nov-202
 
 - 3 sheets only: UAT Plan, Test Progress, Defect List. Header row + formatting, no data rows.
 - Column widths / hidden columns, header row height, header styles, data-row style (pre-applied to the first
-  PREFORMAT_ROWS rows so rows added later look like the old file), Traffic Light drop-down, whole-column
+  PREFORMAT_ROWS rows so rows added later look like the old file), Traffic Light drop-down, Status drop-down (04-Dec-2026), whole-column
   colour rules, Test Progress legend (Status / Definition), the source workbook's theme.
 - Hidden App ID column already present; header row frozen.
 - Test Progress also has Report By Email + CC Email (approved 12a).
@@ -27,6 +27,10 @@ from openpyxl.styles import Alignment, Border, Color, Font, PatternFill, Side
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
+
+from ..excel.sheets import SHEETS
+from ..excel.status_validation import STATUS_KEY, set_openpyxl_status_dv, status_rule
+from ..parsing.headers import header_label, map_headers
 
 PREFORMAT_ROWS = 200
 SHEET_ORDER = ("UAT Plan", "Test Progress", "Defect List")
@@ -84,6 +88,13 @@ def _dxf(d: dict) -> DifferentialStyle:
     return DifferentialStyle(fill=fill, font=font)
 
 
+def _add_status_dv(ws, name: str, heads: list) -> None:
+    """Status drop-down on the whole Status column (row 2 down); found by header like the importer."""
+    sdef = SHEETS[name]
+    hmap = map_headers([header_label(h) for h in heads], list(sdef.fields), name, sdef.blank_first_as)
+    set_openpyxl_status_dv(ws, hmap.columns[STATUS_KEY] + 1, status_rule(name))
+
+
 def _build_workbook() -> openpyxl.Workbook:
     """Blank workbook from template(): 3 sheets, headers, styles, validations, cond formats, legend. Not saved."""
     tpl = template()
@@ -116,6 +127,7 @@ def _build_workbook() -> openpyxl.Workbook:
             dv = DataValidation(type=v["type"], formula1=v["formula1"], allow_blank=v["allow_blank"])
             dv.add(f"{col}2:{col}1048576")
             ws.add_data_validation(dv)
+        _add_status_dv(ws, sd["name"], heads)
         for cf in sd["cond_formats"]:
             c1 = get_column_letter(heads.index(cf["first"]) + 1)
             c2 = get_column_letter(heads.index(cf["last"]) + 1)

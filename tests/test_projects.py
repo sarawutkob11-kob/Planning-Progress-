@@ -117,7 +117,12 @@ def test_create_project_file_name_template_and_empty(base, appdb, tmp_path, open
     tp = wb["Test Progress"]
     heads = [c.value for c in tp[1]]
     assert heads[2:5] == ["Report By", "Report By Email", "CC Email"]              # approved 12a
-    assert [dv.formula1 for dv in tp.data_validations.dataValidation] == ['"On track,At risk of delay,Delayed"']
+    # Traffic Light drop-down unchanged + Status drop-down (04-Dec-2026): exactly these two
+    tp_dvs = {dv.formula1: str(dv.sqref) for dv in tp.data_validations.dataValidation}
+    tl_col = openpyxl.utils.get_column_letter([c.value for c in tp[1]].index("Traffic Light") + 1)
+    st_col = openpyxl.utils.get_column_letter([c.value for c in tp[1]].index("Status") + 1)
+    assert tp_dvs == {'"On track,At risk of delay,Delayed"': f"{tl_col}2:{tl_col}1048576",
+                      '"Not Start,In progress,Blocked,Complete"': f"{st_col}2:{st_col}1048576"}
     assert len([r for cf in tp.conditional_formatting for r in cf.rules]) == 5
     legend_col = len(template()["sheets"][1]["columns"]) + 2                         # approved 12b
     assert tp.cell(1, legend_col).value == "Status" and tp.cell(1, legend_col + 1).value == "Definition"

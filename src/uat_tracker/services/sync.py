@@ -31,9 +31,10 @@ from ..config import apply_overrides
 from ..domain.models import CHANNEL_EXCEL_SYNC, CHANNEL_RESTORE
 from ..excel.reader import copy_shared, sha256_file
 from ..excel.sheets import DB_TO_SHEET_KEY, SHEETS, TEST_PROGRESS, UAT_PLAN, WRITABLE, with_overrides
+from ..excel.status_validation import status_dv_message
 from ..excel.writer import (ROW_FIELD, CellWrite, ComWorkbook, RowsMoved, WorkbookBusy, WorkbookLocked,
-                            WriterError, excel_windows_for, write_workbook)
-from .importer import S_PAUSED, ImportResult, run_import
+                            WriterError, excel_windows_for, write_status_validation, write_workbook)
+from .importer import S_PAUSED, S_STATUS_DV, ImportResult, run_import
 from .values import derive_excel_value
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,8 @@ log = logging.getLogger(__name__)
 SYNC_EDITOR = "system (sync)"
 S_BLOCKED = "sync.blocked"            # setting: reason text when writes are stopped
 S_ERROR_ALERTED = "sync.error_alerted"
+S_STATUS_DV_RETRY = "sync.status_dv_retry"
+# JSON {"attempts", "first_failed_at", "next_attempt_at", "last_error", "done_sha", "warned_sha"}
 
 
 class SyncBusy(Exception):
@@ -58,6 +61,12 @@ class FlushResult:
 
 def _iso(t: dt.datetime) -> str:
     return t.astimezone().isoformat(timespec="seconds")
+
+
+def _dv_note(report) -> str:
+    """'; Status drop-down set on: ...' for a write log line; '' when the drop-down was already right."""
+    msg = status_dv_message(report.status_dv_set, report.status_dv_skipped)
+    return f"; {msg}" if msg else ""
 
 
 @contextmanager
@@ -82,6 +91,7 @@ def file_lock(path: Path):
 class SyncService:
     def __init__(self, cfg, repo, *, opener=ComWorkbook, sender=None, clock=dt.datetime.now):
         self.cfg, self.repo, self.opener, self.sender, self.clock = cfg, repo, opener, sender, clock
+        self._in_write = False                        # True while _flush / init_ids / the repair hold the lock
         if cfg.excel_path is None:
             raise ValueError("No Excel file to sync: choose the project's Excel file in the app (Import Excel / Relink).")
         self.path = Path(cfg.excel_path)
@@ -118,13 +128,19 @@ class SyncService:
         blocked = self.repo.get_setting(S_BLOCKED)
         conflicts = self.repo.open_conflicts()
         paused = self.repo.get_setting(S_PAUSED)
-        state = ("paused" if paused else "blocked" if blocked else "error" if failed else "pending" if waiting
-                 else "synced")
+        dv_retry = self._json_setting(S_STATUS_DV_RETRY)
+        dv_gave_up = bool(self.repo.get_setting(S_STATUS_DV) and dv_retry.get("attempts")
+                          and not dv_retry.get("next_attempt_at"))
+        state = ("paused" if paused else "blocked" if blocked else "error" if failed or dv_gave_up
+                 else "pending" if waiting else "synced")
         last = self.repo.last_ok_import()
+        last_error = next((p["last_error"] for p in failed if p["last_error"]), None)
+        if last_error is None and dv_gave_up:
+            last_error = dv_retry.get("last_error") or None
         return {"state": state, "pending": len(waiting), "failed": len(failed),
                 "conflicts": len(conflicts), "blocked": blocked,
                 "last_read": last["finished_at"] if last else None,
-                "last_error": next((p["last_error"] for p in failed if p["last_error"]), None)}
+                "last_error": last_error}
 
     # ------------------------------------------------------------------ Excel -> app
     def file_changed(self) -> bool:
@@ -136,8 +152,12 @@ class SyncService:
     def pull(self, force: bool = False) -> ImportResult | None:
         if self.repo.get_setting(S_PAUSED):           # project data cleared: wait for "Import from Excel"
             return None
-        if not force and not self.file_changed():
-            return None
+        res = self._import() if force or self.file_changed() else None
+        if not self._in_write:                        # a write-back holds the lock and sets the drop-down itself
+            self._repair_status_dv(fresh=res is not None)
+        return res
+
+    def _import(self) -> ImportResult:
         try:
             res = run_import(self.cfg, self.repo, channel=CHANNEL_EXCEL_SYNC)
         except Exception as exc:
@@ -152,6 +172,122 @@ class SyncService:
             self._alert(f"{len(lines)} sync conflict(s) need your decision",
                         "Neither side was overwritten. Open the Conflict Center.\n" + "\n".join(lines))
         return res
+
+    # ------------------------------------------------------------------ Status drop-down repair (V-4a)
+    def _json_setting(self, key: str) -> dict:
+        raw = self.repo.get_setting(key)
+        if not raw:
+            return {}
+        try:
+            val = json.loads(raw)
+        except ValueError:
+            return {}
+        return val if isinstance(val, dict) else {}
+
+    def _save_dv_retry(self, state: dict) -> None:
+        with self.repo.transaction():
+            self.repo.set_setting(S_STATUS_DV_RETRY, json.dumps(state, ensure_ascii=False) if state else None)
+
+    def _repair_status_dv(self, fresh: bool) -> None:
+        """The import found the Status drop-down missing: set it (lock -> backup -> write -> read back).
+        Never raises (pull() must behave as before)."""
+        try:
+            self._repair_status_dv_once(fresh)
+        except SyncBusy:
+            pass                                      # another sync holds the lock: next pull tries again
+        except Exception:
+            log.error("Sync: setting the Status drop-down failed", exc_info=True)
+
+    def _repair_status_dv_once(self, fresh: bool) -> None:
+        dv = self._json_setting(S_STATUS_DV)
+        if not dv:
+            if self.repo.get_setting(S_STATUS_DV_RETRY):
+                self._save_dv_retry({})
+            return
+        sha = dv.get("sha")
+        protected = list(dv.get("protected") or [])
+        to_fix = [s for s in dv.get("missing") or [] if s not in protected]
+        retry = self._json_setting(S_STATUS_DV_RETRY)
+        if protected and retry.get("warned_sha") != sha:   # approved Q4: warning once per file version, no retry
+            self._log("write", "warning", f"Status drop-down not set on {', '.join(protected)}: sheet is protected")
+            retry["warned_sha"] = sha
+            self._save_dv_retry(retry)
+        if not to_fix:
+            return
+        if self.repo.get_setting(S_PAUSED) or self.repo.get_setting(S_BLOCKED) or self.conflict_copies():
+            return
+        if retry.get("done_sha") == sha:              # already tried on this file version: do not loop
+            return
+        if not fresh and self._dv_retry_waiting(retry):
+            return
+        with file_lock(self.lock_path):
+            self._in_write = True
+            try:
+                self._write_status_dv(sha, retry)
+            finally:
+                self._in_write = False
+
+    def _dv_retry_waiting(self, retry: dict) -> bool:
+        nxt = retry.get("next_attempt_at")
+        if nxt:
+            return nxt > self._now()
+        return bool(retry.get("attempts"))           # gave up: wait for the file to change
+
+    def _write_status_dv(self, sha: str | None, retry: dict) -> None:
+        defs = {name: with_overrides(sd, self.cfg.header_overrides) for name, sd in SHEETS.items()}
+        try:
+            self.backup("before setting the Status drop-down")
+            report = write_status_validation(self.opener, self.path, defs)
+        except (WorkbookLocked, WorkbookBusy) as exc:
+            self._dv_retry_later(retry, str(exc))
+            return
+        except Exception as exc:                      # WriterError / HeaderError / anything else: no loop
+            log.warning("Sync: Status drop-down not set", exc_info=True)
+            self._log("write", "failed", f"Status drop-down not set: {exc}")
+            self._save_dv_retry({**retry, "done_sha": sha})
+            return
+        msg = status_dv_message(report.set_on, report.skipped)
+        if msg:
+            self._log("write", "ok", msg)
+        with self.repo.transaction():
+            self.repo.set_setting(S_ERROR_ALERTED, None)
+        done = {k: retry[k] for k in ("warned_sha",) if retry.get(k)}
+        if report.set_on:
+            try:
+                self.pull(force=True)                 # read back (still under the lock, _in_write set)
+            except Exception:
+                log.warning("Sync: reading back after setting the Status drop-down failed", exc_info=True)
+            after = self._json_setting(S_STATUS_DV)
+            wrong = [s for s in report.set_on if s in (after.get("missing") or [])]
+            if wrong:
+                self._log("write", "failed", f"Status drop-down was set on {', '.join(wrong)} "
+                                             "but is not right when the file is read back")
+            new_sha = after.get("sha", sha)
+            if done.get("warned_sha") == sha and after.get("protected"):
+                done["warned_sha"] = new_sha          # the app's own write: do not warn again for it
+            sha = new_sha
+        self._save_dv_retry({**done, "done_sha": sha})
+
+    def _dv_retry_later(self, retry: dict, err: str) -> None:
+        """Locked / busy: same retry times as the write queue; one PMO email per error episode."""
+        offsets = self.cfg.sync.retry_minutes
+        now = self.clock().astimezone()
+        attempts = int(retry.get("attempts") or 0) + 1
+        first = retry.get("first_failed_at") or _iso(now)
+        nxt = (_iso(dt.datetime.fromisoformat(first) + dt.timedelta(minutes=offsets[attempts - 1]))
+               if attempts <= len(offsets) else None)
+        self._save_dv_retry({**retry, "attempts": attempts, "first_failed_at": first, "next_attempt_at": nxt,
+                             "last_error": err})
+        text = f"Status drop-down not set: {err}"
+        if nxt is not None:
+            self._log("write", "retry", text)
+            return
+        self._log("write", "error", text)
+        if not self.repo.get_setting(S_ERROR_ALERTED):
+            with self.repo.transaction():
+                self.repo.set_setting(S_ERROR_ALERTED, _iso(now))
+            self._alert("Excel sync error: Status drop-down not set for 30 minutes",
+                        f"{err}\nIt is tried again when the file changes.")
 
     def retry_now(self) -> None:
         """A file change: give queued writes that were waiting for the file another go."""
@@ -185,7 +321,11 @@ class SyncService:
     def flush(self, force: bool = False) -> FlushResult:
         try:
             with file_lock(self.lock_path):
-                return self._flush(force)
+                self._in_write = True
+                try:
+                    return self._flush(force)
+                finally:
+                    self._in_write = False
         except SyncBusy as exc:
             return FlushResult("busy", str(exc))
 
@@ -290,7 +430,7 @@ class SyncService:
             self.repo.set_setting(S_ERROR_ALERTED, None)
         msg = (f"{len(report.written)} cell(s) written, {report.ids_written} App ID(s), "
                f"{len(report.failed)} failed" + (f"; App ID column added to {', '.join(report.id_column_added)}"
-                                                 if report.id_column_added else ""))
+                                                 if report.id_column_added else "") + _dv_note(report))
         self._log("write", "ok" if not report.failed else "partial", msg)
         if report.failed:
             self._alert("Some app changes could not be written to Excel",
@@ -335,24 +475,33 @@ class SyncService:
     def init_ids(self) -> FlushResult:
         """Add the hidden App ID column / fill missing IDs without any other change."""
         with file_lock(self.lock_path):
-            if self.repo.get_setting(S_BLOCKED):
-                return FlushResult("blocked", self.repo.get_setting(S_BLOCKED))
-            self.pull()
-            defs = {name: with_overrides(sd, self.cfg.header_overrides) for name, sd in SHEETS.items()}
-            rows = {name: {i: r["excel_row"] for i, r in self.repo.load_items(name).items()
-                           if r.get("active") and r.get("excel_row")}
-                    for name in defs}
-            backup = self.backup("before writing App IDs")
+            self._in_write = True
             try:
-                report = write_workbook(self.opener, self.path, defs, [], rows)
-            except WriterError as exc:
-                self._log("write", "failed", str(exc))
-                return FlushResult("error", str(exc), backup=str(backup))
-            msg = (f"{report.ids_written} App ID(s) written"
-                   + (f"; column added to {', '.join(report.id_column_added)}" if report.id_column_added else ""))
-            self._log("write", "ok", msg)
-            self.pull(force=True)
-            return FlushResult("written", msg, backup=str(backup))
+                return self._init_ids()
+            finally:
+                self._in_write = False
+
+    def _init_ids(self) -> FlushResult:
+        if self.repo.get_setting(S_BLOCKED):
+            return FlushResult("blocked", self.repo.get_setting(S_BLOCKED))
+        self.pull()
+        defs = {name: with_overrides(sd, self.cfg.header_overrides) for name, sd in SHEETS.items()}
+        rows = {name: {i: r["excel_row"] for i, r in self.repo.load_items(name).items()
+                       if r.get("active") and r.get("excel_row")}
+                for name in defs}
+        backup = self.backup("before writing App IDs")
+        paused = bool(self.repo.get_setting(S_PAUSED))
+        try:
+            report = write_workbook(self.opener, self.path, defs, [], rows, status_dv=not paused)
+        except WriterError as exc:
+            self._log("write", "failed", str(exc))
+            return FlushResult("error", str(exc), backup=str(backup))
+        msg = (f"{report.ids_written} App ID(s) written"
+               + (f"; column added to {', '.join(report.id_column_added)}" if report.id_column_added else "")
+               + _dv_note(report))
+        self._log("write", "ok", msg)
+        self.pull(force=True)
+        return FlushResult("written", msg, backup=str(backup))
 
     def _fail(self, p, err, in_tx=False):
         def go():

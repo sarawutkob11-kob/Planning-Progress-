@@ -9,6 +9,7 @@ import logging
 import getpass
 import html
 import json
+import os
 import re
 import zipfile
 from dataclasses import asdict, dataclass, field
@@ -20,6 +21,7 @@ from ..domain.models import (CHANNEL_EXCEL_SYNC, CHANNEL_IMPORT, DATE_FIELDS, ED
                              HISTORY_SUFFIX, NOTE_SUFFIX, Item)
 from ..excel.reader import read_sheets, take_snapshot
 from ..excel.sheets import APP_ID_KEY, SHEETS, TEST_PROGRESS, with_overrides
+from ..excel.status_validation import STATUS_KEY, check_snapshot
 from ..parsing.dates import DateWindow, fmt
 from ..parsing.text import cell_text
 from .binding import alt_key_json, bind, fingerprints
@@ -98,6 +100,36 @@ class ImportPaused(Exception):
     """The project was cleared: reading Excel waits for the user's "Import from Excel" (approved Q10)."""
 
 
+S_STATUS_DV = "sync.status_dv"  # JSON {"sha", "missing", "protected"} when the Status drop-down is not right; None = ok
+_NOT_CHECKED = object()
+
+
+def _is_project_file(cfg: Config, source: Path) -> bool:
+    """Only the project's own file decides whether it needs the drop-down (not cli 'import --source')."""
+    if cfg.excel_path is None:
+        return False
+    try:
+        return (os.path.normcase(str(Path(source).resolve()))
+                == os.path.normcase(str(Path(cfg.excel_path).resolve())))
+    except OSError:
+        return False
+
+
+def _status_dv_state(snapshot: Path, sha: str, data: dict) -> str | None | object:
+    """Setting value for S_STATUS_DV from the snapshot (read-only). A failed check never fails the import:
+    the setting is then left as it was (_NOT_CHECKED)."""
+    try:
+        cols = {name: d.headers.columns[STATUS_KEY] + 1 for name, d in data.items()}
+        check = check_snapshot(snapshot, cols)
+    except Exception:
+        log.warning("Could not check the Status drop-down in the snapshot", exc_info=True)
+        return _NOT_CHECKED
+    if not check.missing:
+        return None
+    return json.dumps({"sha": sha, "missing": list(check.missing), "protected": list(check.protected)},
+                      ensure_ascii=False)
+
+
 def run_import(cfg: Config, repo, editor: str | None = None, source: Path | None = None,
                channel: str = CHANNEL_IMPORT, force: bool = False) -> ImportResult:
     """channel=import: manual import by `editor`. channel=excel_sync: change picked up by the sync;
@@ -125,6 +157,7 @@ def run_import(cfg: Config, repo, editor: str | None = None, source: Path | None
             editor = f"{EDITED_IN_EXCEL} (last saved by {who})" if who else EDITED_IN_EXCEL
         defs = [with_overrides(sd, cfg.header_overrides) for sd in SHEETS.values()]
         data = read_sheets(snapshot, defs)
+        dv_state = _status_dv_state(snapshot, sha, data) if _is_project_file(cfg, source) else _NOT_CHECKED
         normalized = {name: NORMALIZERS[name](sd.rows, window) for name, sd in data.items()}
         for name, items in normalized.items():          # hidden App ID column (Part 3)
             ids = {r.excel_row: cell_text(r.values.get(APP_ID_KEY)) for r in data[name].rows}
@@ -138,6 +171,8 @@ def run_import(cfg: Config, repo, editor: str | None = None, source: Path | None
                                 missing_optional_columns=data[name].headers.missing_optional)
                 _sync_sheet(repo, name, items, st, editor, run_id, _now(), channel, mtime)
                 stats[name] = st
+            if dv_state is not _NOT_CHECKED:
+                repo.set_setting(S_STATUS_DV, dv_state)
     except Exception as exc:
         log.error("Import failed", exc_info=True)
         repo.finish_run(run_id, finished_at=_now(), result="failed", message=str(exc),

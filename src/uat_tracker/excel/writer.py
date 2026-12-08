@@ -34,6 +34,8 @@ from openpyxl.utils import get_column_letter
 
 from ..parsing.headers import HeaderError, header_label, map_headers
 from .sheets import APP_ID_HEADER, APP_ID_KEY, DB_TO_SHEET_KEY, SheetDef, is_item_row
+from .status_validation import (ERROR_TITLE, STATUS_KEY, XL_MAX_ROW, StatusRule, column_ok,
+                                set_openpyxl_status_dv, status_rule)
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +51,9 @@ XL_PART = 2                # LookAt: xlPart
 XL_BY_ROWS = 1             # SearchOrder: xlByRows
 XL_PREVIOUS = 2            # SearchDirection: xlPrevious
 ROW_FIELD = "(row)"        # write-queue entry meaning "create this item's row"
+# Status drop-down through COM (Validation.Add positional: Type, AlertStyle, Operator, Formula1)
+XL_LIST_SEPARATOR = 5      # Application.International(xlListSeparator)
+XL_VALIDATE_LIST, XL_VALID_ALERT_STOP, XL_BETWEEN = 3, 1, 1
 
 
 class WriterError(Exception):
@@ -83,6 +88,14 @@ class WriteReport:
     failed: list[tuple[tuple[str, str, str], str]] = field(default_factory=list)
     ids_written: int = 0
     id_column_added: list[str] = field(default_factory=list)
+    status_dv_set: list[str] = field(default_factory=list)
+    status_dv_skipped: list[tuple[str, str]] = field(default_factory=list)   # (sheet, reason)
+
+
+@dataclass
+class StatusDvReport:
+    set_on: list[str] = field(default_factory=list)
+    skipped: list[tuple[str, str]] = field(default_factory=list)            # (sheet, reason)
 
 
 # --------------------------------------------------------------------------- core logic
@@ -105,6 +118,9 @@ class SheetLike(Protocol):
     def set_number(self, row: int, col: int, n: object) -> None: ...
     def set_text(self, row: int, col: int, text: str) -> None: ...
     def clear(self, row: int, col: int) -> None: ...
+    def is_protected(self) -> bool: ...
+    def status_validation_ok(self, col: int, rule: StatusRule) -> bool: ...
+    def set_status_validation(self, col: int, rule: StatusRule) -> None: ...
 
 
 class BookLike(Protocol):
@@ -302,20 +318,76 @@ def apply_writes(book: BookLike, sheet_defs: dict[str, SheetDef], writes: list[C
     return report
 
 
-def write_workbook(opener, path: Path, sheet_defs, writes, rows) -> WriteReport:
+def _status_column(ws: SheetLike, name: str, sd: SheetDef) -> int:
+    """1-based Status column of the sheet, found by header (HeaderError when it is not there)."""
+    labels = [header_label(v) for v in ws.header_values()]
+    return map_headers(labels, list(sd.fields), name, sd.blank_first_as).columns[STATUS_KEY] + 1
+
+
+def ensure_status_validation(book: BookLike, sheet_defs: dict[str, SheetDef]) -> StatusDvReport:
+    """Status drop-down on each sheet's whole Status column (row 2 down), only where it is not right yet.
+    A protected sheet, or one where Excel refuses the validation, is skipped (the cell writes are not blocked);
+    WriterError (e.g. WorkbookBusy after the COM retries) is raised."""
+    report = StatusDvReport()
+    for name, sd in sheet_defs.items():
+        ws = book.sheet(name)
+        col = _status_column(ws, name, sd)
+        rule = status_rule(name)
+        try:
+            if ws.status_validation_ok(col, rule):
+                continue
+            if ws.is_protected():
+                report.skipped.append((name, "sheet is protected"))
+                continue
+            ws.set_status_validation(col, rule)
+        except WriterError:
+            raise
+        except Exception as exc:
+            log.warning("Status drop-down not set on %s", name, exc_info=True)
+            report.skipped.append((name, f"Excel refused: {exc}"))
+            continue
+        report.set_on.append(name)
+    return report
+
+
+def _refused(exc: Exception) -> WorkbookBusy:
+    log.warning("Excel refused the write (retried later)", exc_info=True)
+    # COM error from the Excel the user has open (busy uploading, a cell being typed in, a dialog):
+    # retried later. Cells already written are harmless: the next read sees the app's value there.
+    return WorkbookBusy(f"Excel refused the change for now: {exc}")
+
+
+def write_workbook(opener, path: Path, sheet_defs, writes, rows, *, status_dv: bool = True) -> WriteReport:
+    """status_dv: also make sure of the Status drop-down (after the writes, so inserted rows do not shift it)."""
     book = opener(path)
     try:
         report = apply_writes(book, sheet_defs, writes, rows)
-        if report.written or report.ids_written or report.id_column_added:
+        if status_dv:
+            dv = ensure_status_validation(book, sheet_defs)
+            report.status_dv_set, report.status_dv_skipped = dv.set_on, dv.skipped
+        if report.written or report.ids_written or report.id_column_added or report.status_dv_set:
             book.save()
         return report
     except (WriterError, HeaderError):
         raise
     except Exception as exc:
-        log.warning("Excel refused the write (retried later)", exc_info=True)
-        # COM error from the Excel the user has open (busy uploading, a cell being typed in, a dialog):
-        # retried later. Cells already written are harmless: the next read sees the app's value there.
-        raise WorkbookBusy(f"Excel refused the change for now: {exc}") from exc
+        raise _refused(exc) from exc
+    finally:
+        book.close()
+
+
+def write_status_validation(opener, path: Path, sheet_defs: dict[str, SheetDef]) -> StatusDvReport:
+    """Validation-only write: no row check, no App ID. Saves only when a drop-down was set."""
+    book = opener(path)
+    try:
+        report = ensure_status_validation(book, sheet_defs)
+        if report.set_on:
+            book.save()
+        return report
+    except (WriterError, HeaderError):
+        raise
+    except Exception as exc:
+        raise _refused(exc) from exc
     finally:
         book.close()
 
@@ -560,6 +632,61 @@ class ComSheet:
         # ClearContents through COM (0x800A03EC) but accepts this. Same result; formatting is kept.
         self.ws.Cells(row, col).Value = None
 
+    def _status_range(self, col: int):
+        """Column col, row 2 to the last row of the sheet - nothing else."""
+        return self.ws.Range(self.ws.Cells(2, col), self.ws.Cells(XL_MAX_ROW, col))
+
+    @_busy_retry
+    def is_protected(self) -> bool:
+        return bool(self.ws.ProtectContents)
+
+    @_busy_retry
+    def status_validation_ok(self, col: int, rule: StatusRule) -> bool:
+        """Excel raises (0x800A03EC) when the range has no validation or a mix -> False. Busy is retried."""
+        try:
+            v = self._status_range(col).Validation
+            if not (int(v.Type) == XL_VALIDATE_LIST and int(v.AlertStyle) == XL_VALID_ALERT_STOP
+                    and v.ShowError and v.IgnoreBlank and v.InCellDropdown):
+                return False
+            sep = re.escape(self._list_separator())
+            items = [s.strip() for s in re.split(rf"[,;]|{sep}", str(v.Formula1 or "").lstrip("="))]
+            return items == list(rule.items)
+        except Exception as exc:
+            if is_busy_error(exc):
+                raise
+            return False
+
+    def _list_separator(self) -> str:
+        """The PC's list separator: Formula1 through COM is read in the UI locale (',' when unknown).
+        win32com dynamic dispatch gives International as a property (a tuple, 1-based index);
+        early-bound / other COM clients give a callable."""
+        try:
+            intl = self.ws.Application.International
+            if isinstance(intl, (tuple, list)):
+                sep = str(intl[XL_LIST_SEPARATOR - 1] or "")
+            else:
+                sep = str(intl(XL_LIST_SEPARATOR) or "")
+        except Exception as exc:
+            if is_busy_error(exc):
+                raise
+            log.info("List separator not available; ',' used", exc_info=True)
+            return ","
+        return sep or ","
+
+    @_busy_retry
+    def set_status_validation(self, col: int, rule: StatusRule) -> None:
+        """Delete + Add on the Status range only (Excel keeps the other cells of a DV that spans columns).
+        Retried whole while Excel is busy; doing it twice gives the same result."""
+        sep = self._list_separator()
+        v = self._status_range(col).Validation
+        v.Delete()
+        v.Add(XL_VALIDATE_LIST, XL_VALID_ALERT_STOP, XL_BETWEEN, sep.join(rule.items))
+        v.IgnoreBlank = True
+        v.InCellDropdown = True
+        v.ShowError = True
+        v.ErrorTitle = ERROR_TITLE
+        v.ErrorMessage = rule.error_message
+
 
 def _autosave_on(wb) -> bool:
     try:
@@ -700,6 +827,15 @@ class OpenpyxlSheet:
 
     def clear(self, row, col):
         self.ws.cell(row, col).value = None
+
+    def is_protected(self) -> bool:
+        return bool(self.ws.protection.sheet)
+
+    def status_validation_ok(self, col: int, rule: StatusRule) -> bool:
+        return column_ok(self.ws.data_validations.dataValidation, col, rule)
+
+    def set_status_validation(self, col: int, rule: StatusRule) -> None:
+        set_openpyxl_status_dv(self.ws, col, rule)
 
 
 class OpenpyxlWorkbook:

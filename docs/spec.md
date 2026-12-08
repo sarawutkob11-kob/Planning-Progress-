@@ -1233,3 +1233,95 @@ B1 -> B2 -> B3 -> B4 -> B5 (B5 ทำเป็นข้อสุดท้าย)
 - **Q2** ใส่ `config.full.example.toml` ใน zip ด้วยหรือไม่ **ข้อแนะนำ: ไม่ใส่ในรอบนี้** ผู้ใช้ zip ส่วนใหญ่ไม่ต้องปรับค่าขั้นสูง และไม่ต้องแก้ `build.ps1`; read-me บอกให้ติดต่อผู้ดูแลระบบ ถ้าอยากใส่ บอกได้ (เพิ่ม 1 บรรทัดใน build.ps1 + read-me ชี้ไปไฟล์นั้นแทน)
 - **Q3** date window default ตายตัว `2026-08-01..2027-03-31` ในโค้ด จะหมดอายุเมื่อเริ่มโปรเจกต์รอบหลัง **ข้อแนะนำ: คงค่าเดิมในงานนี้** (พฤติกรรมไม่เปลี่ยน และแต่ละโปรเจกต์ตั้ง window เองใน Settings ได้อยู่แล้ว ค่า config เป็นแค่ fallback) ไม่ใส่ไว้ในไฟล์สั้น ถ้าต้องการ default แบบอื่น (เช่น ตามปีปัจจุบัน หรือบังคับตั้งตอนสร้างโปรเจกต์) ให้เปิด change request แยก
 - **Q4** `bot_api_key` (คีย์ API วันหยุดของ ธปท.) ต้องอยู่ในไฟล์สั้นไหม **ข้อแนะนำ: ไม่ใส่** เป็นค่าที่ Admin ตั้งครั้งเดียว ตั้งได้ทาง env `UAT_BOT_API_KEY` หรือ copy บรรทัดจากไฟล์อ้างอิง
+
+---
+
+# 2026-12-04 — Change request: dropdown Status ในไฟล์ Excel (3 ชีต)
+
+> ผู้ใช้อนุมัติ requirement แล้ว งานนี้ต้องไม่ทำให้หลักเดิมของ Part 3 (write-back ผ่าน COM, backup ก่อนเขียน, retry) ถดถอย
+
+## เป้าหมาย
+คนที่กรอก Excel ตรง ๆ พิมพ์ Status ผิด (เช่น "Done", "Comlete") ทำให้รายการไปค้างใน PMO review (`unknown_status`) ให้คอลัมน์ Status ของ 3 ชีตเป็น dropdown (Data Validation แบบ List, Error style = Stop) ที่แอปใส่ / ซ่อมให้เองทุกโปรเจกต์ ผู้ได้ประโยชน์: ผู้กรอก Excel (เลือกจากลิสต์), PMO (review queue ลดลง)
+
+## สถานะปัจจุบัน (สำรวจแล้ว)
+- ค่ามาตรฐานอยู่ที่ `parsing/status.py`: `TASK_STATUSES` (UAT Plan, Test Progress) และ `DEFECT_STATUSES` (Defect List) ค่าว่าง = "No status" (ถูกต้อง ไม่ใช่ error)
+- คอลัมน์หาโดยชื่อ header (`excel/sheets.py` `SHEETS` + `with_overrides` + `parsing/headers.map_headers`) ไม่ใช่ตัวอักษรคอลัมน์ตายตัว
+- Import (`services/importer.run_import`, เรียกจาก `SyncService.pull`) อ่านจาก snapshot copy ด้วย openpyxl read-only เท่านั้น **ไม่เคยเขียนไฟล์จริง**
+- การเขียนไฟล์จริงมีทางเดียว: `SyncService._flush` / `init_ids` -> `self.backup(...)` -> `write_workbook(opener, ...)` -> `ComWorkbook` (เขียนผ่าน Excel เอง เก็บรูป / สูตร / format, เขียนเข้า Excel ที่เปิดอยู่ถ้า Saved หรือ AutoSave on, `com_call` retry เมื่อ Excel busy, `WorkbookLocked` / `WorkbookBusy` -> คิว retry ตาม `retry_minutes`) และมี file lock กันเขียนพร้อมกัน; หยุดเขียนเมื่อ `S_BLOCKED` (conflict copy) หรือ `S_PAUSED`
+- Relink (`projects._relink_file`) แค่ตรวจ App ID แล้วเปลี่ยน `excel_path` ไม่เปิดไฟล์เขียน การอ่านครั้งถัดไปคือ pull ปกติ
+- Template โปรเจกต์ใหม่ (`project_template._build_workbook`, openpyxl, ไฟล์ใหม่ไม่มีรูป) มี DV เฉพาะ Traffic Light ของ Test Progress (`F2:F1048576` แบบทั้งคอลัมน์) และ test เดิม `test_projects.py:120`, `test_t15_template_docs.py:68` ตรวจว่า Test Progress มี DV แค่ตัวนั้น
+- DRY RUN (`alerts.dry_run`) มีผลกับอีเมลเท่านั้น; "demo mode" คือ `config.demo.toml` / `run-demo.cmd` ที่ชี้ไฟล์ demo และ data folder แยก ไม่มีโค้ดพิเศษ
+
+## ขอบเขต (In scope)
+- **V-1 กฎ dropdown** ต่อชีต: List validation, รายการ = `",".join(TASK_STATUSES)` (UAT Plan, Test Progress) / `",".join(DEFECT_STATUSES)` (Defect List) **import จาก `parsing/status.py` ห้ามเขียนค่าซ้ำ**; Error style = Stop, แสดง error เมื่อพิมพ์ค่านอกลิสต์ (title + message สั้น ภาษาอังกฤษ ดู Q2), มีลูกศร dropdown, อนุญาตค่าว่าง (ignore blank)
+- **V-2 ช่วงแถว** คอลัมน์ Status (หาจาก header ตามกลไกเดิม รวม header override) แถว 2 ถึง 1048576 ("ทั้งคอลัมน์ใต้ header" แบบเดียวกับ Traffic Light ใน template) แถวที่เพิ่มใหม่ ไม่ว่าแอปหรือคนเพิ่ม ได้ dropdown ทันทีโดยไม่ต้องรันซ้ำ (ดู Q1)
+- **V-3 จุดตรวจ (อ่านอย่างเดียว)** ทุกครั้งที่ import (pull ทุกแบบ: Import from Excel, auto sync, ครั้งแรกหลัง import โปรเจกต์ / Relink) ตรวจจาก **snapshot** ว่า Status ของแต่ละชีต "ครบ" หรือไม่ (มี DV ตาม V-1 ครอบช่วง V-2 ทั้งหมด) การ import เองยังห้ามเขียนไฟล์จริง
+- **V-4 จุดเขียน (ทางเดียวกับ write-back เดิม)** การใส่ / ซ่อม dropdown เขียนผ่าน `SyncService` -> file lock -> backup -> `write_workbook` / `ComWorkbook` เท่านั้น:
+  - (a) ถ้า V-3 พบว่าไม่ครบ: สั่งงานซ่อม (validation-only write) หลัง import เสร็จ ไม่ต้องรอให้มีคิว write-back
+  - (b) ทุก write-back ปกติ (`_flush`, `init_ids`) ทำ "ensure Status dropdown" ในรอบเปิดไฟล์เดียวกันก่อน save
+  - ถ้าครบอยู่แล้ว: ไม่แก้, ไม่ save เพิ่ม, (a) ไม่สร้าง backup และไม่เปิด Excel
+  - งานซ่อมแบบ validation-only ไม่ขึ้นกับตำแหน่งแถว (ไม่ fail ด้วย `RowsMoved`)
+- **V-5 ไม่ทำลายของเดิม** แก้เฉพาะ validation ของเซลล์ในคอลัมน์ Status ช่วง V-2: validation ของคอลัมน์อื่นอยู่ครบ (รวม DV ที่ครอบหลายคอลัมน์รวม Status: ส่วนที่อยู่นอกคอลัมน์ Status ต้องเหลือเหมือนเดิม), ค่าเซลล์ / สูตร / format / conditional formatting / รูป / ชีตอื่น / คอลัมน์ App ID ไม่เปลี่ยน, header row (แถว 1) ไม่มี DV
+- **V-6 ค่าเดิมนอกลิสต์** ค่า Status ที่มีอยู่แล้ว (เช่น "Done", "open ", สูตร) **ไม่ถูกเปลี่ยนหรือลบ** โดยงานนี้ (Excel ไม่ตรวจค่าเดิมจนกว่าจะมีคนแก้เซลล์นั้น) importer ยัง normalize / ส่ง `unknown_status` เข้า review ตามเดิม
+- **V-7 ล็อก / ข้อผิดพลาด** ไฟล์ล็อก / read-only / Excel busy / unsaved (AutoSave off) -> ใช้ retry เดิม (`WorkbookLocked` / `WorkbookBusy` -> `retry_minutes`, ครบแล้ว status error + PMO email หนึ่งครั้งตามเดิม); `S_BLOCKED` / `S_PAUSED` -> ไม่เขียน validation ด้วย; ชีตที่ protect -> ดู Q4; บันทึก sync log หนึ่งบรรทัดเมื่อใส่ / ซ่อม เช่น `Status drop-down set on: UAT Plan, Defect List`
+- **V-8 ทุกโปรเจกต์** ทำงานต่อโปรเจกต์ตาม `excel_path` ของโปรเจกต์นั้น (หลัง Relink = ไฟล์ใหม่)
+- **V-9 Template** ไฟล์โปรเจกต์ใหม่ (`create_workbook`) และ blank form (`export_blank_form`) มี Status dropdown ตาม V-1/V-2 ตั้งแต่สร้าง (ขึ้นกับ Q5)
+- **DRY RUN / demo mode: ไม่เกี่ยว** `dry_run` คุมอีเมลเท่านั้น validation ถูกเขียนเหมือนกันทั้ง dry run และ live; demo mode ทำงานเหมือนเดิมกับไฟล์ demo ไม่มีกรณีพิเศษ
+
+## นอกขอบเขต (Out of scope)
+- dropdown คอลัมน์อื่น (Severity, Responsible ฯลฯ), เปลี่ยนรายการ status / alias / การ normalize, แก้ค่า Status เดิมในไฟล์ให้เป็นค่ามาตรฐาน
+- ปุ่ม / CLI ใหม่สำหรับสั่งใส่ dropdown เอง, UI แจ้งเตือนเรื่อง dropdown, ไฮไลต์เซลล์ที่ค่านอกลิสต์
+- เขียนไฟล์จริงด้วย openpyxl (ห้ามตามหลักเดิม; openpyxl ใช้ได้เฉพาะ template ไฟล์ใหม่และใน test)
+
+## User stories
+- **US-1** ในฐานะผู้กรอก Excel ฉันต้องการเลือก Status จาก dropdown และถูกห้ามพิมพ์ค่าอื่น เพื่อไม่ต้องจำตัวสะกด
+- **US-2** ในฐานะ PMO ฉันต้องการให้แอปใส่ / ซ่อม dropdown ให้ทุกโปรเจกต์เอง รวมแถวที่เพิ่มใหม่ เพื่อไม่ต้องตั้งเองในแต่ละไฟล์
+- **US-3** ในฐานะ PMO ฉันต้องการให้รูป สูตร format validation อื่น และค่าที่มีอยู่ไม่ถูกแตะ และมี backup ก่อนแก้ทุกครั้ง เพื่อไว้ใจให้แอปแก้ไฟล์ได้
+
+## Acceptance criteria
+Test ใช้ `OpenpyxlWorkbook` (tests only) + ตรวจผลด้วย `openpyxl.load_workbook(...).worksheets[i].data_validations`, และ fake COM ws ตาม pattern `FakeComWs` / `QaComWs` ใน `tests/test_bugfixes.py`, `SyncService(..., opener=fake)` สำหรับ flow; ข้อมูลสมมติเท่านั้น (เช่น Application `App-A`, ผู้รับผิดชอบ `Tester One`, `pmo@example.com`)
+
+### กฎและช่วง (V-1, V-2)
+- **AC-V1** Given ค่าคงที่ใน `status.py` Then รายการของ UAT Plan / Test Progress = `"Not Start,In progress,Blocked,Complete"` และ Defect List = `"Open,Assigned,Fixed,Retest,Close,Rejected"`; และเมื่อ `monkeypatch` `TASK_STATUSES` เป็นค่าอื่น รายการที่สร้างได้เปลี่ยนตาม (แหล่งเดียว)
+- **AC-V2** Given workbook 3 ชีต (header ครบ, มีแถวข้อมูล, ไม่มี DV) When ensure ผ่าน `OpenpyxlWorkbook` แล้ว save Then แต่ละชีตมี DV ที่ครอบคอลัมน์ Status เป็น `<col>2:<col>1048576` พอดี: `type == "list"`, `formula1` ตาม AC-V1 (มีเครื่องหมายคำพูด), `errorStyle == "stop"`, `showErrorMessage is True`, `allow_blank is True`, `error` และ `errorTitle` ไม่ว่าง; ไม่มี DV ใดครอบแถว 1
+- **AC-V3** Given ชีตที่คอลัมน์สลับลำดับ และกรณี Status header เป็นชื่อจาก `[headers]` override When ensure Then DV อยู่ที่คอลัมน์ Status จริงตาม header
+
+### ไม่ทำลายของเดิม (V-5, V-6)
+- **AC-V4** Given Test Progress มี Traffic Light DV, ชีตหนึ่งมี DV แบบ whole-number ที่คอลัมน์อื่น, และ DV list เดิมที่ครอบ 2 คอลัมน์ (Status + Remark) When ensure Then DV ของคอลัมน์อื่นเหมือนเดิมทุก attribute, DV เดิมที่ครอบ 2 คอลัมน์ยังครอบ Remark แต่ไม่ครอบ Status แล้ว, และคอลัมน์ Status มี DV ตาม AC-V2 เพียงตัวเดียว
+- **AC-V5** Given Status มีค่า `"Done"`, `"open "`, ค่าว่าง, สูตร `=A2`, ค่าถูกต้อง และมีชีตอื่น `Notes` When ensure + save Then ค่าทุกเซลล์ทุกชีต (รวม `Notes`, App ID) เท่าเดิม และ conditional formatting เท่าเดิม
+- **AC-V6** (idempotent) Given ไฟล์ที่ Status DV ครบแล้ว When `write_workbook` โดยไม่มี writes Then `book.save()` ไม่ถูกเรียก; When ensure ซ้ำ 2 ครั้ง Then มี DV ของ Status ชีตละ 1 ตัว (ไม่ซ้อน)
+
+### ตรวจตอน import (V-3) และซ่อมอัตโนมัติ (V-4a)
+- **AC-V7** Given snapshot แต่ละแบบ: ไม่มี DV / รายการผิด / `errorStyle == "warning"` / ช่วงไม่ครบ (`H2:H100`) / ครบ When ฟังก์ชันตรวจ Then คืนชื่อชีตที่ต้องซ่อม 4 กรณีแรก และว่างเมื่อครบ; การตรวจเปิดเฉพาะ snapshot (ไม่เรียก opener กับไฟล์จริง)
+- **AC-V8** Given โปรเจกต์ที่ไฟล์ไม่มี Status DV และไม่มีคิว write-back When `SyncService.pull()` Then มีการเขียน 1 ครั้ง: backup ถูกสร้าง (มีแถวใน backups) **ก่อน** opener ถูกเรียก, ไฟล์หลังเขียนผ่าน AC-V2, sync log มีบรรทัดที่บอกชีตที่ตั้ง; Given ไฟล์ที่ครบแล้ว When pull Then opener ไม่ถูกเรียกและไม่มี backup ใหม่
+- **AC-V9** (Relink) Given โปรเจกต์ที่ Relink ไปไฟล์ใหม่ที่ไม่มี DV When pull ครั้งถัดไป Then ไฟล์ใหม่ได้ DV และไฟล์เดิมไม่ถูกแตะ (mtime / hash เท่าเดิม)
+- **AC-V10** (หลายโปรเจกต์) Given 2 โปรเจกต์ ไฟล์คนละไฟล์ ทั้งคู่ไม่มี DV When pull แต่ละโปรเจกต์ Then ทั้งสองไฟล์ได้ DV และ backup อยู่ใน backup dir ของโปรเจกต์ตัวเอง
+
+### Write-back (V-4b)
+- **AC-V11** Given คิวเปลี่ยน Status ของ item เดิม + สร้าง row ใหม่ (UAT Plan และ Defect List) When `flush(force=True)` Then ค่าเขียนตามเดิม และหลังเขียน DV ของ Status ยังครอบ `2:1048576` รวมแถวใหม่ (ไม่มีการเลื่อน / ตัดช่วงจาก insert row)
+- **AC-V12** Given ไฟล์ที่ไม่มี DV When `init_ids()` Then ได้ทั้ง App ID และ Status DV ใน save เดียว และ backup ถูกสร้างก่อน
+
+### COM (V-4, V-7)
+- **AC-V13** Given fake COM ws When `ComSheet` ตั้ง Status DV Then เรียกบน range คอลัมน์ Status แถว 2..1048576 เท่านั้น: `Validation.Delete()` แล้ว `Validation.Add(Type=3 xlValidateList, AlertStyle=1 xlValidAlertStop, Operator=1, Formula1=<รายการ AC-V1 ไม่มีเครื่องหมายคำพูด>)`, `IgnoreBlank=True`, `InCellDropdown=True`, `ShowError=True`, `ErrorTitle` / `ErrorMessage` ไม่ว่าง; ไม่มีการเรียก Validation บน range คอลัมน์อื่น
+- **AC-V14** Given fake ws ที่ตอบ `RPC_E_CALL_REJECTED` 2 ครั้งแล้วสำเร็จ When ตั้ง DV Then สำเร็จ (ผ่าน `com_call` retry); Given opener raise `WorkbookLocked` / `WorkbookBusy` ระหว่างงานซ่อม V-4a Then ไม่มี exception หลุดจาก `pull()`, ไฟล์ไม่ถูกแก้ และงานซ่อมถูกลองใหม่ตามรอบ retry เดิม (pull / flush ครั้งถัดไปที่ถึงกำหนดเรียก opener อีก)
+- **AC-V15** Given `S_BLOCKED` หรือ `S_PAUSED` ถูกตั้ง When pull / flush / init_ids Then opener ไม่ถูกเรียกเพื่อเขียน DV
+
+### Template และไม่ถดถอย (V-9)
+- **AC-V16** (ถ้า Q5 = ใส่) Given `create_workbook` และ `export_blank_form` Then 3 ชีตมี Status DV ตาม AC-V2 และ Traffic Light DV ของ Test Progress ยังอยู่เหมือนเดิม; test `test_projects.py:120`, `test_t15_template_docs.py:68` ปรับให้ตรวจ Traffic Light DV ว่ายังอยู่แทนการตรวจว่ามีตัวเดียว (แจ้งหัวหน้าก่อนแก้)
+- **AC-V17** DRY RUN: Given `alerts.dry_run = true` และ `false` When pull ไฟล์ที่ไม่มี DV Then ทั้งสองกรณีเขียน DV เหมือนกัน
+- **AC-V18** `pytest -q` ผ่านทั้งหมด test เดิมของ writer / sync / importer ไม่ต้องแก้ (ยกเว้นข้อที่ระบุใน AC-V16)
+
+## ข้อจำกัด / สมมติฐาน
+- ไฟล์จริงเขียนผ่าน COM เท่านั้น (`OpenpyxlWorkbook` ใช้ใน test) การตรวจ V-3 ใช้ openpyxl อ่าน snapshot ซึ่งอ่าน data validation ได้
+- รายการ status ไม่มี comma และยาวรวม < 255 ตัวอักษร (ขีดจำกัด Formula1) ส่ง Formula1 ผ่าน COM แบบคั่นด้วย comma; architect ตรวจกับ Excel จริงบนเครื่องที่ list separator ไม่ใช่ comma
+- Excel ไม่ตรวจค่าที่มีอยู่แล้วตอนใส่ validation และการ paste ทับเซลล์อาจลบ validation ของเซลล์นั้นได้ (พฤติกรรมของ Excel) ซึ่งการซ่อม V-3/V-4 จะใส่กลับในรอบ import ถัดไป
+- การซ่อมทำให้ไฟล์เปลี่ยน -> pull ถัดไปเห็นไฟล์ใหม่ ต้องไม่วนซ่อมซ้ำ (หลังซ่อมสำเร็จ การตรวจต้องผ่าน)
+- ถ้า PMO ลบ dropdown เองใน Excel แอปจะใส่กลับใน import ถัดไป (ตาม requirement "ซ่อมให้อัตโนมัติ")
+
+## คำถามที่ยังไม่มีคำตอบ
+- **Q1 ช่วงแถว** ทั้งคอลัมน์ใต้ header (`2:1048576`) หรือ แถวสุดท้ายของข้อมูล + buffer **ข้อแนะนำ: ทั้งคอลัมน์** แถวที่คนเพิ่มเองใน Excel ได้ dropdown ทันทีโดยไม่ต้องรอแอป, ไม่ต้องขยายช่วงทุกครั้งที่เพิ่มแถว, ตรงกับ Traffic Light ใน template เดิม ขนาดไฟล์ไม่เพิ่ม (DV เป็นช่วงเดียว)
+- **Q2 ข้อความ error** **ข้อแนะนำ (ภาษาอังกฤษตาม header ไฟล์):** title `Invalid Status`, message `Choose a Status from the list: <รายการของชีตนั้น>` (สร้างจากค่าคงที่เดียวกัน) ถ้าต้องการภาษาไทยหรือข้อความอื่นบอกได้
+- **Q3 ตรวจ / ซ่อมทุก auto sync** หรือเฉพาะ Import from Excel / Relink / write-back **ข้อแนะนำ: ทุก import** การตรวจอ่านจาก snapshot อย่างเดียว (ถูก) เขียนจริงเฉพาะเมื่อไม่ครบ และครอบกรณีไฟล์ที่ไม่มีการแก้จากแอปเลย
+- **Q4 ชีตที่ถูก protect** (Excel ไม่ยอมให้แก้ validation) **ข้อแนะนำ: ข้ามชีตนั้น + เขียน warning ใน sync log ไม่เข้าคิว retry** (retry ไม่ช่วย จนกว่าจะ unprotect) ชีตอื่นและ write-back ค่าเซลล์ทำต่อตามปกติ
+- **Q5 Template / blank form** ใส่ Status dropdown ตั้งแต่สร้างไฟล์ใหม่หรือไม่ **ข้อแนะนำ: ใส่** ไฟล์ใหม่ได้ dropdown ทันทีไม่ต้องรอซ่อมผ่าน COM + backup; ต้องปรับ test เดิม 2 จุดที่ตรวจว่า Test Progress มี DV ตัวเดียว
+- **Q6 ค่าว่าง** ยอมให้ Status ว่างได้ (ignore blank) **ข้อแนะนำ: ยอม** ปัจจุบันค่าว่าง = "No status" ถูกต้อง และแถวใหม่ / แถว pre-numbered ของ Defect List ยังไม่มี status

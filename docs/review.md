@@ -184,3 +184,37 @@
 - [src/uat_tracker/services/sync.py:568] `restore()` -> `pull(force=True)` นอก lock -> ถ้าไฟล์ที่ restore ไม่มี DV แอปจะซ่อม (backup + ใส่ DV) ทันที ตรงตาม "ซ่อมอัตโนมัติ" แต่ผู้ใช้อาจแปลกใจว่าไฟล์ที่เพิ่ง restore ถูกแก้ต่อ — ควรบอกในคู่มือ / release note
 - [src/uat_tracker/excel/status_validation.py:109-110] `_covers_column` ยอมรับ DV ที่เริ่มแถว 1 (`min_row <= 2`) ว่าครบ ขณะที่ V-5 / AC-V2 บอก "แถว 1 ไม่มี DV" — snapshot จะไม่ซ่อมกรณีผู้ใช้ตั้ง DV ทั้งคอลัมน์ `I:I` เอง (ไม่เสียหาย แค่ header มี dropdown) ถ้าต้องการเคร่งตาม spec ใช้ `min_row == FIRST_ROW`
 - [src/uat_tracker/services/sync.py:66, src/uat_tracker/excel/status_validation.py:143] type hints ขาดบางจุด (`_dv_note(report)`, `set_openpyxl_status_dv(ws, ...)`) — เติม `WriteReport` / `Worksheet` เพื่อให้ตรง style ของโปรเจกต์
+
+---
+
+# Code Review — 2026-12-08 (2)
+
+ขอบเขต: T50 (แก้ 🟡 ข้อ 1-2 ของ "Code Review — 2026-12-03" exe launcher) + test ยืนยัน 🟡 ข้อ 3 ของ "Code Review — 2026-12-08" (flush path)
+ไฟล์ที่ตรวจ (git diff vs `14b66d0`): `packaging/planning_progress.py` (`is_scheduled`, `log_uncaught`, `main`), `tests/test_launch_exe.py`, `tests/test_status_dropdown.py` (test fake COM ใหม่ 1 ตัว), `docs/tasks.md` (T50)
+หมายเหตุ: เครื่องที่ตรวจไม่มี pytest ใน `.venv` / Python ระบบ จึงรัน test ซ้ำไม่ได้ — ตรวจจากการอ่านโค้ดเทียบกับ `cli.py`, `logs.py`, `services/scheduler.py`
+
+## สรุป
+**ผ่าน** (ไม่มีปัญหาที่ต้องแก้ก่อน merge) — 🔴 0, 🟡 2, 🟢 4
+
+สิ่งที่ตรวจแล้วถูกต้อง:
+- **log traceback**: `except Exception` เรียก `log_uncaught()` ก่อนเสมอ (`planning_progress.py:84`) -> `critical("Uncaught error", exc_info=True)` ข้อความเดียวกับ `logs._hook_uncaught` (`logs.py:71`) จึง grep log ได้แบบเดิม; หลัง `logs.setup` logger มี `RotatingFileHandler` + level INFO -> CRITICAL ลง `app.log` / `jobs.log` พร้อม traceback (test `test_t50_traceback_reaches_jobs_log_file` อ่านไฟล์จริง); ไม่ log ซ้ำกับ `sys.excepthook` เพราะ exception ถูกจับก่อนถึง hook
+- **ไม่ raise ทุกกรณี**: ก่อน `logs.setup` logger ไม่มี handler -> `logging.lastResort` (WARNING) -> stream `sys.stderr` เป็น `None` ใน `--noconsole` -> `Handler.handleError` เช็ค `sys.stderr` ก่อนพิมพ์ จึงไม่ raise; handler ล้ม (ดิสก์เต็ม / ไฟล์ log ถูกล็อก) ก็ไป `handleError` เช่นกัน; `try/except Exception: pass` ครอบอีกชั้น (test `broken_get_logger`)
+- **`--scheduled` ทุกรูปแบบที่ระบบสร้าง**: `scheduler._cmd` (`scheduler.py:47`) วาง `--scheduled` เป็น token สุดท้ายเสมอ ทั้ง daily / weekly, มี / ไม่มี `--project`, path มีช่องว่าง (quote แล้ว Windows split เป็น token เดียว) — `build_argv` ไม่เติมอะไรเพราะมี `--config` + คำสั่งแล้ว และไม่เคยเติม / ลบ `--scheduled`; `is_scheduled` เทียบ token ตรงตัว จึงไม่ติดกับ path ที่มีคำว่า `--scheduled` อยู่ในค่า `--config` (QA มี test ทั้ง 4 combination จาก `task_command` / `weekly_task_command` ตัวจริง + ตำแหน่งอื่น)
+- **โหมด UI** ยังแสดง MessageBox เหมือนเดิม และ `SystemExit` / `KeyboardInterrupt` ยัง re-raise ทั้งสองโหมด (parametrize เพิ่ม argv scheduled แล้ว)
+- **ImportError** ของ `uat_tracker.cli` (install เสีย) อยู่ใน `try` จึง log + box เช่นกัน
+- **flush path (🟡 ข้อ 3 ของ review ก่อนหน้า)**: ค่า `REAL_EXCEL_DV` ตรงกับที่ COM คืนจริง (Formula1 ไม่มี `=` / quote, int / bool) -> `status_validation_ok` (`writer.py:644-653`) คืน `True` ทั้ง 3 ชีตทั้งแบบ `_TupleApp` (dynamic dispatch) และไม่มี `Delete` / `Add` / `set` ใน log ของ fake, `_dv_note` ว่าง — ประกอบกับผล manual ของ QA บน Excel จริง ถือว่าข้อ 3 ปิดได้
+- **ข้อมูลจริง**: grep diff ไม่พบอีเมล / ชื่อองค์กร / ชื่อคน / path ส่วนตัว — ใช้ `Sample App`, `p002`, `C:/x/config.toml`, `C:/a b/...` เท่านั้น
+- **Scope**: แก้เฉพาะ `packaging/planning_progress.py` ตามที่ T50 ระบุ ไม่แตะ `cli.py` / `logs.py` / scheduler; `docs/tasks.md` T50 ตรงกับโค้ด
+
+## 🔴 Critical (ต้องแก้ก่อน merge)
+- ไม่มี
+
+## 🟡 Warning (ควรแก้)
+- [packaging/planning_progress.py:67-73, :85 ร่วมกับ src/uat_tracker/cli.py:135-137] **scheduled run ที่ล้มก่อน `logs.setup` หายเงียบ ไม่มีทั้ง MessageBox และ log** — ใน `cli.main` ลำดับคือ `load_config(args.config)` (`:135`) แล้วค่อย `logs.setup(...)` (`:137`) สถานการณ์จริง: ผู้ใช้ย้าย / เปลี่ยนชื่อโฟลเดอร์ exe หรือลบ `config.toml` (scheduler เก็บ path แบบ absolute) -> `FileNotFoundError`; แก้ `config.toml` แล้ว TOML พัง (เช่น copy `[alerts]` ซ้ำตามที่ review 2026-12-04 (3) เตือน) -> `TOMLDecodeError`; `date_window_start > date_window_end` -> `ValueError`; หรือ `logs.setup` เองล้ม (สร้างโฟลเดอร์ `logs` ไม่ได้) — ทั้งหมดนี้ logger `uat_tracker` ยังไม่มี handler -> ไป `lastResort` -> `sys.stderr is None` -> ข้อความหาย และเพราะ `--scheduled` จึงไม่มี MessageBox ด้วย ผลคือ alert รายวัน / รายงานรายสัปดาห์หยุดทุกวันโดยไม่มีร่องรอยนอกจาก "Last Run Result 0x1" ใน Task Scheduler (ก่อน T50 อย่างน้อยยังมีกล่อง error) — test `test_t50_no_log_setup_and_no_console_never_raises` assert แค่ "ไม่ raise" จึงยืนยันพฤติกรรมเงียบนี้ไว้ — แนวทางแก้: ใน `log_uncaught` (หรือใน `main` เมื่อ `is_scheduled`) ถ้า logger `uat_tracker` ยังไม่มี handler ให้ fallback เรียก `logs.setup(DEFAULT_DATA_DIR, "jobs")` (หรือเขียนลง `<โฟลเดอร์ exe>\logs\jobs.log`) ภายใน `try` ก่อน `critical(...)` แล้วเพิ่ม test ที่ assert ว่ามีไฟล์ log พร้อม traceback เมื่อ `cli.main` ล้มก่อน setup (เช่น `load_config` ของ path ที่ไม่มี)
+- [tests/test_launch_exe.py, src/uat_tracker/ui/app.py `create_shortcut`] **🟡 ข้อ 3 ของ "Code Review — 2026-12-03" ยังค้าง** — T50 ปิดเฉพาะข้อ 1-2; ยังไม่มี test ของ `create_shortcut` ทั้งสองโหมด (grep `create_shortcut` / `TargetPath` / `Arguments` ใน `tests/` ไม่พบ) จึงไม่มีอะไรกันถดถอยของสูตร `-m uat_tracker --config "<abs>" ui` (ไม่ frozen) และ `--config "<abs>" ui` + `TargetPath` = exe (frozen) — แนวทางแก้: เพิ่ม test ด้วย fake `win32com.client.Dispatch` ตามที่ review เดิมเสนอ หรือบันทึกใน `docs/tasks.md` ว่าเลื่อนออกไปโดยหัวหน้า / ผู้ใช้รับทราบ
+
+## 🟢 Suggestion (ทางเลือก)
+- [tests/test_status_dropdown.py:1093-1113] docstring บอก "no save for the DV" แต่ test ไม่ได้ assert จำนวน `book.saved` และเรียก `ensure_status_validation` ตรง ๆ แทนการผ่าน `write_workbook` (flush จริง) — ผลลัพธ์ยังถูกต้องเพราะไม่มี `Add` / `Delete` แต่ถ้าต้องการให้ตรงชื่อ "flush path" อาจเรียก `W.write_workbook(...)` กับ `ComBook` แล้ว assert `report.status_dv_set == []` และข้อความ log ของ sync ไม่มี "Status drop-down"
+- [packaging/planning_progress.py:62-64] `is_scheduled` เทียบ token ตรงตัว ขณะที่ argparse ยอมคำย่อ (`--sched`) — scheduler ไม่เคยสร้างแบบนั้น จึงไม่กระทบการใช้งานจริง ถ้าต้องการให้สอดคล้องกับ cli 100% ให้ระบุ docstring ว่ารองรับเฉพาะรูปแบบที่ `scheduler._cmd` สร้าง
+- [packaging/planning_progress.py:70] `import logging` ภายในฟังก์ชัน — เป็น stdlib ไม่มีทาง import ล้ม ย้ายไปบนสุดของไฟล์ได้ตาม PEP 8 (ยังคง `try` ไว้สำหรับ handler)
+- [packaging/planning_progress.py:71] ข้อความ log ไม่บอกว่าเป็นคำสั่งอะไร (`run-daily` / `run-weekly` / `ui`) — ก่อน `logs.set_project` บรรทัดจะเป็น `[-]` อาจเติมชื่อคำสั่ง เช่น `critical("Uncaught error (%s)", cmd, exc_info=True)` (หลีกเลี่ยงการ log path config เต็มเพื่อไม่ให้ชื่อโฟลเดอร์ OneDrive ขององค์กรไปอยู่ใน log ที่อาจถูกแนบส่งต่อ)

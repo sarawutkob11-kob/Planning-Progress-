@@ -100,3 +100,19 @@
   - ไฟล์: (ไม่มี source — แก้เฉพาะถ้า test ไม่ผ่าน), tests/test_status_dropdown.py (ใหม่ — qa-tester)
   - ทำอะไร: qa-tester เขียน test AC-V1..V17 ตาม "แนวทาง test" ใน design; รัน `pytest -q` ทั้งหมด ยืนยันว่า test เดิมของ writer / sync / importer ผ่านโดยไม่แก้ (ยกเว้น 2 จุดที่อนุมัติ + conftest ถ้าอนุมัติ) โดยเฉพาะ `tests/test_bugfixes.py` (fake COM write_workbook t10 / t11, `mutating_opener`), `tests/test_sync.py`, `tests/test_hardening.py`, `tests/test_excel_link.py` (สร้าง workbook เองด้วย `openpyxl.Workbook()`), `tests/test_projects.py`, `tests/test_ui_relink_link.py`, `tests/test_ui.py`, `tests/test_import.py` (idempotent) — fail ใหม่ให้รายงานหัวหน้าก่อนแก้; แยก failure เดิม 7 ตัว (ดูหมายเหตุ T40) ออกจาก failure ใหม่; **manual บน Windows + Excel จริง (ผู้ใช้ / หัวหน้าทำ ไม่ใช่ pytest):** ไฟล์ demo ที่ไม่มี DV, ตั้ง List separator ของ Region เป็น `;` แล้วสั่ง pull (เช่น `run-demo.cmd` / `sync pull`) -> dropdown ต้องมี 4 / 6 ค่าแยกกัน, sync log มี `Status drop-down set on: ...`, pull ถัดไปไม่ซ่อมซ้ำ (ไม่มี backup ใหม่); ทำซ้ำด้วย `,`; ถ้า `;` ได้รายการเดียวยาว ๆ ให้หยุดและรายงาน (design หัวข้อ Formula1)
   - AC ที่ครอบคลุม: AC-V18 (และยืนยัน AC-V13 กับ Excel จริง)
+
+## แก้จาก Code Review 2026-12-03 (🟡 exe launcher)
+
+- [x] T50: exe launcher — log traceback + ไม่แสดง MessageBox ใน scheduled run
+  - ไฟล์: packaging/planning_progress.py (`main`, `is_scheduled`, `log_uncaught`), tests/test_launch_exe.py
+  - ทำอะไร: `except Exception` ใน `main()` เรียก `logging.getLogger("uat_tracker").critical("Uncaught error", exc_info=True)` ก่อนเสมอ (ห่อ try ไม่ให้ raise ได้แม้ logging ยังไม่ setup); ถ้า argv มี `--scheduled` ไม่แสดง MessageBox แค่ log แล้วคืน 1 (Task Scheduler รอบถัดไปไม่ถูกข้าม); โหมด UI แสดง MessageBox เหมือนเดิม; `SystemExit` / `KeyboardInterrupt` ยัง re-raise
+
+## แก้จาก Code Review 2026-12-08 (2) (🟡 ข้อ 1-2)
+
+- [x] T51: exe launcher — fallback log เมื่อ error เกิดก่อน `logs.setup`
+  - ไฟล์: packaging/planning_progress.py (`_has_real_handler`, `ensure_fallback_log`, `log_uncaught(kind)`, `main`), tests/test_launch_exe.py
+  - ทำอะไร: ก่อน `critical("Uncaught error")` ถ้า logger `uat_tracker` ยังไม่มี handler จริง (ไม่นับ `NullHandler`, เดินตาม `propagate`) ให้เรียก `logs.setup(<DEFAULT_DATA_DIR ที่ expand แล้ว>, "jobs" ถ้า --scheduled ไม่งั้น "app")`; ห่อ try ทั้งหมด ถ้า setup ล้มก็ทำต่อ (ไม่ raise); พฤติกรรมเดิมคงไว้ (UI -> MessageBox, --scheduled -> ไม่มี box คืน 1, `SystemExit` / `KeyboardInterrupt` re-raise); แทน test `test_t50_no_log_setup_and_no_console_never_raises` ด้วย test T51 ที่อ่านไฟล์ log fallback จริง + กรณี setup ล้ม
+
+- [x] T52: test `create_shortcut` ทั้งโหมด frozen / ไม่ frozen (🟡 ข้อ 3 ของ review 2026-12-03)
+  - ไฟล์: tests/test_launch_exe.py (test อย่างเดียว ไม่แก้ source)
+  - ทำอะไร: fake `win32com.client.Dispatch` บันทึก TargetPath / Arguments / WorkingDirectory / Description / Save; ไม่ frozen -> TargetPath = pythonw (หรือ python ถ้าไม่มี pythonw), Arguments = `-m uat_tracker --config "<abs>" ui`; frozen (exe path มีช่องว่าง) -> TargetPath = exe, Arguments = `--config "<abs>" ui`; config แบบ relative ถูก resolve เป็น absolute; ลบ `UAT Tracker.lnk` เดิม

@@ -1083,6 +1083,36 @@ def test_com_nothing_to_do_no_save():
     assert rep.set_on == [] and again.saved == 0 and again.closed == 1
 
 
+# Values read through COM from a DV that real Excel created (Excel 365, list separator ',', 08-Dec-2026):
+# Formula1 comes back without '=' and without quotes, booleans as True, Type/AlertStyle/Operator as ints.
+REAL_EXCEL_DV = {UAT_PLAN: "Not Start,In progress,Blocked,Complete",
+                 TEST_PROGRESS: "Not Start,In progress,Blocked,Complete",
+                 DEFECT_LIST: "Open,Assigned,Fixed,Retest,Close,Rejected"}
+
+
+def test_review_flush_on_real_excel_values_no_reset_and_no_dv_note():
+    """Review 3rd yellow (writer.py flush path): DV as real Excel reports it -> ok on all 3 sheets, no
+    Delete/Add, no save for the DV, and the flush log note is empty."""
+    sheets = {}
+    for n in NAMES:
+        col = _col_of(n, HEADERS[n])
+        st = {"Type": 3, "AlertStyle": 1, "Operator": 1, "Formula1": REAL_EXCEL_DV[n], "IgnoreBlank": True,
+              "InCellDropdown": True, "ShowError": True, "ErrorTitle": "Invalid Status",
+              "ErrorMessage": sv.status_rule(n).error_message}
+        sheets[n] = ComWs(HEADERS[n], sep=",", dv={col: st})
+        sheets[n].Application = _TupleApp(sheets[n])          # win32com dynamic dispatch form
+        assert ComSheet(sheets[n]).status_validation_ok(col, sv.status_rule(n)), n
+    book = ComBook(sheets)
+    rep = ensure_status_validation(book, SHEETS)
+    assert rep.set_on == [] and rep.skipped == []
+    for n in NAMES:
+        assert not [e for e in sheets[n].log if e[0] in ("Add", "Delete", "set")], n
+    report = W.WriteReport(written=[(TEST_PROGRESS, "TP-1", "remark")],
+                           status_dv_set=rep.set_on, status_dv_skipped=rep.skipped)
+    assert sync_mod._dv_note(report) == ""
+    assert "Status drop-down" not in sv.status_dv_message(rep.set_on, rep.skipped)
+
+
 # --------------------------------------------------------------------------- AC-V8 repair on pull
 
 def test_v8_pull_repairs_with_backup_first_and_log(proj):

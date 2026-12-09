@@ -12,7 +12,7 @@ from ...services.auth import PermissionDenied
 from ...excel.sheets import SHEETS
 from ...services import views
 from ...services.edits import EditError
-from ..dialogs import confirm, error, info
+from ..dialogs import confirm, error, error_text, info
 from ..i18n import t
 from ..widgets import DatePicker, button, label, wrap
 from .base import Screen
@@ -135,7 +135,7 @@ class HistoryScreen(Screen):
         try:
             views.restore(self.ctx.cfg, self.ctx.repo, e["id"], actor=self.ctx.actor)
         except (EditError, ValueError, PermissionDenied) as exc:
-            error(self, str(exc))
+            error(self, error_text(exc))
             return
         self.ctx.refresh_all()
 

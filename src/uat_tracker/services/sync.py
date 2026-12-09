@@ -34,7 +34,7 @@ from ..excel.sheets import DB_TO_SHEET_KEY, SHEETS, TEST_PROGRESS, UAT_PLAN, WRI
 from ..excel.status_validation import status_dv_message
 from ..excel.writer import (ROW_FIELD, CellWrite, ComWorkbook, RowsMoved, WorkbookBusy, WorkbookLocked,
                             WriterError, excel_windows_for, write_status_validation, write_workbook)
-from .importer import S_PAUSED, S_STATUS_DV, ImportResult, run_import
+from .importer import S_PAUSED, S_STATUS_DV, ImportResult, reread_editor, run_import
 from .values import derive_excel_value
 
 log = logging.getLogger(__name__)
@@ -152,14 +152,18 @@ class SyncService:
     def pull(self, force: bool = False) -> ImportResult | None:
         if self.repo.get_setting(S_PAUSED):           # project data cleared: wait for "Import from Excel"
             return None
-        res = self._import() if force or self.file_changed() else None
+        reread = reread_editor(self.repo, self.cfg) if self.path.exists() else None
+        res = self._import(reread) if reread or force or self.file_changed() else None
         if not self._in_write:                        # a write-back holds the lock and sets the drop-down itself
             self._repair_status_dv(fresh=res is not None)
         return res
 
-    def _import(self) -> ImportResult:
+    def _import(self, reread_by: str | None = None) -> ImportResult:
+        """reread_by: the date window was changed by this user and the reread right after Save did not run
+        (W-6): read as that user's import (channel import), like the Settings reread would have."""
         try:
-            res = run_import(self.cfg, self.repo, channel=CHANNEL_EXCEL_SYNC)
+            res = (run_import(self.cfg, self.repo, editor=reread_by) if reread_by
+                   else run_import(self.cfg, self.repo, channel=CHANNEL_EXCEL_SYNC))
         except Exception as exc:
             log.error("Sync: reading Excel failed", exc_info=True)
             self._log("pull", "failed", str(exc))

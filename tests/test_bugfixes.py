@@ -1322,7 +1322,7 @@ UNUSED = [
     ("services/views.py", "dataclass"),
     ("ui/main_window.py", "Qt"),
     ("ui/users.py", "QDialog"),
-    ("ui/screens/dashboard.py", "QVBoxLayout"),
+    # ("ui/screens/dashboard.py", "QVBoxLayout") - used again since f131255 (incomplete-apps list)
     ("ui/screens/dashboard.py", "QWidget"),
     ("ui/screens/settings.py", "fmt"),
 ]

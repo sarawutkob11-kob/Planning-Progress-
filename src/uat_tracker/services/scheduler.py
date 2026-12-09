@@ -73,10 +73,18 @@ def install_weekly_args(config_path: Path, at: str = WEEKLY_TIME, project_id: st
     return _create_args(task_name(WEEKLY, project_name), at, weekly_task_command(config_path, project_id))
 
 
+# Windows only: no console window flashes when the GUI runs schtasks (0 = no flag on other OSes).
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _schtasks(args: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(args, capture_output=True, text=True, creationflags=NO_WINDOW)
+
+
 def _run(args: list[str]) -> subprocess.CompletedProcess:
     if len(args[-1]) > 261:                                 # schtasks /TR limit
         raise ValueError("Task command is longer than 261 characters; move config.toml to a shorter path")
-    return subprocess.run(args, capture_output=True, text=True)
+    return _schtasks(args)
 
 
 def install(config_path: Path, at: str = "08:30", project_id: str | None = None,
@@ -90,17 +98,15 @@ def install_weekly(config_path: Path, at: str = WEEKLY_TIME, project_id: str | N
 
 
 def remove(project_name: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(["schtasks", "/Delete", "/F", "/TN", task_name(DAILY, project_name)],
-                          capture_output=True, text=True)
+    return _schtasks(["schtasks", "/Delete", "/F", "/TN", task_name(DAILY, project_name)])
 
 
 def remove_weekly(project_name: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(["schtasks", "/Delete", "/F", "/TN", task_name(WEEKLY, project_name)],
-                          capture_output=True, text=True)
+    return _schtasks(["schtasks", "/Delete", "/F", "/TN", task_name(WEEKLY, project_name)])
 
 
 def remove_named(name: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["schtasks", "/Delete", "/F", "/TN", name], capture_output=True, text=True)
+    return _schtasks(["schtasks", "/Delete", "/F", "/TN", name])
 
 
 def old_task_names(project_name: str | None) -> tuple[str, ...]:
@@ -109,7 +115,7 @@ def old_task_names(project_name: str | None) -> tuple[str, ...]:
 
 
 def exists(name: str) -> bool:
-    return subprocess.run(["schtasks", "/Query", "/TN", name], capture_output=True, text=True).returncode == 0
+    return _schtasks(["schtasks", "/Query", "/TN", name]).returncode == 0
 
 
 def remove_old_tasks(project_name: str | None) -> list[str]:
@@ -127,5 +133,4 @@ def remove_old_tasks(project_name: str | None) -> list[str]:
 
 
 def show(project_name: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(["schtasks", "/Query", "/TN", task_name(DAILY, project_name), "/V", "/FO", "LIST"],
-                          capture_output=True, text=True)
+    return _schtasks(["schtasks", "/Query", "/TN", task_name(DAILY, project_name), "/V", "/FO", "LIST"])

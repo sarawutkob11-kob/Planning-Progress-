@@ -14,7 +14,9 @@ backend = "sqlite"
 data_dir = "%LOCALAPPDATA%/PlanningProgress"
 
 [rules]
-# Any date outside this window goes to the PMO review queue instead of being used.
+# Each project has its own date window, set in the app (Settings > Project) when the project is created
+# or imported. These two values are only used once, for older projects that have no window yet, and when
+# the app runs without projects (single-file mode). Dates outside the window go to the PMO review queue.
 date_window_start = 2026-08-01
 date_window_end = 2027-03-31
 

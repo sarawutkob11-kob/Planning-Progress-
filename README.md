@@ -33,6 +33,16 @@ $py = "$env:USERPROFILE\.venvs\uat-tracker\Scripts\python.exe"
 
 App data (phase 1): `%LOCALAPPDATA%\PlanningProgress\projects\<id>\` → `tracker.db`, `snapshots\` (one folder per project; see *Multi-project add-on* at the end).
 
+## Build the Windows exe
+
+```powershell
+& $py -m pip install -r requirements-build.txt   # once: the pinned PyInstaller (build only)
+.\build.ps1 -Package                             # dist\PlanningProgress.exe + dated folder and .zip
+```
+
+`build.ps1` never installs packages; it warns if the installed PyInstaller differs from `requirements-build.txt`
+and stops unless `packaging\` holds exactly one `.txt` (the read-me that goes into the zip).
+
 ## Rules implemented
 
 | Rule | Behaviour |
@@ -42,7 +52,7 @@ App data (phase 1): `%LOCALAPPDATA%\PlanningProgress\projects\<id>\` → `tracke
 | Multi-date cell | The last value typed is the current date, and the earlier values become reschedule history in typed order. Separators: `=>`, `->`, spaces, new lines. |
 | Text in a date cell | Text in parentheses and other words go to `*_note`. |
 | Day/month | If one part is > 12, the reading is clear. If both are ≤ 12, a zero-padded `DD/MM/YYYY` is read as day/month, and anything else goes to review as ambiguous. |
-| Date window | A date outside `date_window_start..end` goes to review. This catches `29/09/2027`, `1/4/1900` and dates that Excel already swapped. |
+| Date window | Each project has its own date window: set automatically when the project is created or imported, and changed in Settings > Project (Admin, PMO or User BU/PM). A date outside it goes to review. This catches `29/09/2027`, `1/4/1900` and dates that Excel already swapped. |
 | Typos | `24/09/206`, `06-Now-2026`, `30/102026` → review. A bad value in the history goes to review on its own, and the valid current date is kept. |
 | Time columns | A date found in Start/Finish time goes to review and stays where it is. |
 | Status | `Not Start`, `In progress`, `Blocked`, `Complete`. Blank = no status. Unknown → review. Defects use `Open`, `Assigned`, `Fixed`, `Retest`, `Close`, `Rejected`. |

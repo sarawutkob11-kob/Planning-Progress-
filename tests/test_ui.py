@@ -160,24 +160,32 @@ def test_conflict_center_resolve_and_review(win, monkeypatch):
     win.en_btn.click()
 
 
+UPLOAD_COL = 10       # 'Upload TC/Result' column of the Test Progress table
+
+
 def test_test_progress_upload_tc_result_column(win, tmp_path, monkeypatch):
     from uat_tracker.ui.screens import test_progress as tp_mod
     win.navigate("tp")
     scr = win.screens["tp"]
     tb = scr.table
-    assert tb.horizontalHeaderItem(8).text() == "Upload TC/Result"
+    # f131255: Status column at 8, Traffic Light at 9, Upload TC/Result last (10)
+    assert tb.horizontalHeaderItem(8).text() == "Status"
+    assert tb.horizontalHeaderItem(9).text() == "Traffic Light"                  # QA: approved order
+    assert tb.horizontalHeaderItem(UPLOAD_COL).text() == "Upload TC/Result"
+    assert tb.columnCount() == UPLOAD_COL + 1                                  # Upload is the last column
     rows = {r["id"]: i for i, r in enumerate(scr.rows)}
-    assert "Complete" in texts(tb.cellWidget(rows["TP-1"], 8))           # Nleads: Complete in Excel
-    assert "Not uploaded" in texts(tb.cellWidget(rows["TP-38"], 8))      # DMS-RAMC: not yet
+    assert "Complete" in texts(tb.cellWidget(rows["TP-1"], UPLOAD_COL))           # Nleads: Complete in Excel
+    assert "Not uploaded" in texts(tb.cellWidget(rows["TP-38"], UPLOAD_COL))      # DMS-RAMC: not yet
     f = tmp_path / "result.pdf"
     f.write_bytes(b"%PDF")
-    monkeypatch.setattr(tp_mod.QFileDialog, "getOpenFileName", lambda *a, **k: (str(f), ""))
+    # multi-file upload (spec 2026-11-25 change): getOpenFileNames returns a list
+    monkeypatch.setattr(tp_mod.QFileDialog, "getOpenFileNames", lambda *a, **k: ([str(f)], ""))
     monkeypatch.setattr(tp_mod, "info", lambda *a: None)
     scr._upload_for("TP-38")                                              # the cell's Upload button
     rows = {r["id"]: i for i, r in enumerate(scr.rows)}
-    assert "Complete" in texts(tb.cellWidget(rows["TP-38"], 8))
+    assert "Complete" in texts(tb.cellWidget(rows["TP-38"], UPLOAD_COL))
     win.th_btn.click()
-    assert tb.horizontalHeaderItem(8).text() == "Upload TC/Result"
+    assert tb.horizontalHeaderItem(UPLOAD_COL).text() == "Upload TC/Result"
     win.en_btn.click()
 
 
@@ -252,9 +260,9 @@ def test_qa_sees_read_only_rows_and_no_settings(win):
     scr = win.screens["tp"]
     rows = {r["id"]: i for i, r in enumerate(scr.rows)}
     from PySide6.QtWidgets import QPushButton
-    b6 = scr.table.cellWidget(rows["TP-6"], 8).findChildren(QPushButton)
+    b6 = scr.table.cellWidget(rows["TP-6"], UPLOAD_COL).findChildren(QPushButton)
     assert not b6 or not b6[0].isEnabled()
-    b38 = scr.table.cellWidget(rows["TP-38"], 8).findChildren(QPushButton)
+    b38 = scr.table.cellWidget(rows["TP-38"], UPLOAD_COL).findChildren(QPushButton)
     assert b38 and b38[0].isEnabled()
     win.navigate("history")
     assert "Restore" not in " ".join(b.text() for b in win.screens["history"].findChildren(QPushButton))

@@ -26,6 +26,17 @@ def error(parent, msg: str):
     QMessageBox.warning(parent, t("error"), msg)
 
 
+def error_text(exc: BaseException) -> str:
+    """Translated text for errors that carry data (a date outside the project's window); anything else:
+    str(exc) as before."""
+    from ..services.date_window import OutsideWindow
+    if isinstance(exc, OutsideWindow):
+        from .screens.conflicts import field_label         # lazy: dialogs <-> screens import cycle
+        return t("proj.window_out", field=field_label(exc.field), date=fmt(exc.value), start=fmt(exc.start),
+                 end=fmt(exc.end))
+    return str(exc)
+
+
 def info(parent, msg: str):
     QMessageBox.information(parent, t("done"), msg)
 
@@ -279,7 +290,7 @@ class UpdateDialog(_Base):
                                 actor=self.ctx.actor, reason=self.reason.text().strip() or None,
                                 root_cause=self.cause.currentText() if self._moved(ch) else None)
         except (EditError, PermissionDenied) as exc:
-            error(self, str(exc))
+            error(self, error_text(exc))
             return
         self.changed = changed
         self.accept()
@@ -325,7 +336,7 @@ class AddTaskDialog(_Base):
                                    note=self.note.text(), actor=self.ctx.actor,
                                    new_group_title=self.new_group.text() if new else None)
         except (EditError, PermissionDenied) as exc:
-            error(self, str(exc))
+            error(self, error_text(exc))
             return
         info(self, t("task.queued"))
         self.accept()
@@ -357,7 +368,7 @@ class AddApplicationDialog(_Base):
                                           planned_finish=self.pfinish.value() or "", remark=self.remark.text(),
                                           actor=self.ctx.actor)
         except (EditError, PermissionDenied) as exc:
-            error(self, str(exc))
+            error(self, error_text(exc))
             return
         info(self, t("task.queued"))
         self.accept()
@@ -414,7 +425,7 @@ class DefectDialog(_Base):
                            "remark": self.remark.text()},
                           actor=self.ctx.actor, reason=self.reason.text().strip() or None)
         except (EditError, PermissionDenied) as exc:
-            error(self, str(exc))
+            error(self, error_text(exc))
             return
         self.accept()
 

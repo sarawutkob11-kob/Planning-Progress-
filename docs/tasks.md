@@ -116,3 +116,137 @@
 - [x] T52: test `create_shortcut` ทั้งโหมด frozen / ไม่ frozen (🟡 ข้อ 3 ของ review 2026-12-03)
   - ไฟล์: tests/test_launch_exe.py (test อย่างเดียว ไม่แก้ source)
   - ทำอะไร: fake `win32com.client.Dispatch` บันทึก TargetPath / Arguments / WorkingDirectory / Description / Save; ไม่ frozen -> TargetPath = pythonw (หรือ python ถ้าไม่มี pythonw), Arguments = `-m uat_tracker --config "<abs>" ui`; frozen (exe path มีช่องว่าง) -> TargetPath = exe, Arguments = `--config "<abs>" ui`; config แบบ relative ถูก resolve เป็น absolute; ลบ `UAT Tracker.lnk` เดิม
+
+## งานเก็บตก 2026-12-09 (test เดิมที่ fail 7 ตัว + 🟢 จาก review)
+
+- [x] T53: test ที่ล้าสมัย 7 ตัว (baseline failure) ให้ตรงกับพฤติกรรมที่อนุมัติแล้ว
+  - ไฟล์: tests/test_bugfixes.py, tests/test_delete_project.py, tests/test_ui.py (test อย่างเดียว ไม่แก้ source)
+  - ทำอะไร: T6 dashboard `QVBoxLayout` ถูกใช้จริงอีกครั้งใน f131255 (รายการแอปที่ยังไม่ครบ) -> เอาออกจากรายการ UNUSED (test "ทุก import ถูกใช้" ยังคุมอยู่); AC-16 x4 ตรวจ `user_version == เลข migration ล่าสุด` แทน 2 ตายตัว (spec AC-41 อนุญาต); test_ui: คอลัมน์ Upload TC/Result ย้ายไป index 10 (เพิ่มคอลัมน์ Status ที่ 8, f131255) และอัปโหลดใช้ `getOpenFileNames` (spec "การเปลี่ยนแปลงตามคำขอผู้ใช้ 2026-11-25")
+
+- [x] T54: `schtasks` ไม่เด้ง console จาก GUI (🟢)
+  - ไฟล์: src/uat_tracker/services/scheduler.py, tests/test_scheduler_no_window.py (ใหม่)
+  - ทำอะไร: ทุก `subprocess.run(["schtasks", ...])` ส่ง `creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)`
+
+- [x] T55: build.ps1 — read-me ต้องมี .txt เดียวใน packaging/, pin PyInstaller, comment/indent (🟢)
+  - ไฟล์: build.ps1, requirements-build.txt (ใหม่), README.md, tests/test_build_script.py (ใหม่ ตรวจข้อความในสคริปต์เท่านั้น ไม่รัน build)
+  - ทำอะไร: fail ชัดเจนถ้า `packaging/*.txt` ไม่ใช่ 1 ไฟล์พอดี; `requirements-build.txt` pin PyInstaller ตามที่ติดตั้งใน venv (build.ps1 แค่ตรวจ/เตือนเวอร์ชัน ไม่ติดตั้ง); comment `-NoBuild` + indent else block
+
+- [x] T56: test flush ของ dropdown Status ตรวจว่า save จริงผ่าน `write_workbook` (🟢)
+  - ไฟล์: tests/test_status_dropdown.py
+  - ทำอะไร: `test_review_flush_on_real_excel_values_no_reset_and_no_dv_note` เขียน remark 1 เซลล์ผ่าน `write_workbook` จริง (fake COM sheet ที่เก็บค่าเซลล์ใน dict, header + DV ผ่าน `ComSheet` จริง) ตรวจว่า save 1 ครั้ง (เพราะเซลล์ ไม่ใช่ DV), close, ไม่มี Delete/Add, `status_dv_set` ว่าง
+  - 09-Dec (developer): `pytest -q` 1406 passed / 0 failed
+
+## ช่วงวันที่ของโปรเจกต์ (date window) ต่อโปรเจกต์ (09-Dec-2026) — spec/design section "2026-12-09 — ... ช่วงวันที่ของโปรเจกต์ (date window) ..."
+
+> AC ในหัวข้อนี้คือ AC-W1..W24 ของ spec section นี้ ผู้ใช้อนุมัติ Q1-Q3 ตามข้อแนะนำ test ใหม่ทั้งหมดอยู่ใน `tests/test_date_window.py` (qa-tester) ใช้ `tmp_path`, monkeypatch `uat_tracker.services.projects.now_iso` เป็นค่าคงที่ ข้อมูลสมมติเท่านั้น (`App-A`, `Tester One`, `pmo@example.com`, `<Company>`, `Contoso`) ห้ามใช้ชื่อบริษัท / คนจริง ห้ามแก้ test เดิม ยกเว้น `OLD_LONG` ใน `tests/test_short_config.py` **หลังหัวหน้าแจ้งผลอนุมัติ** (design ความเสี่ยงข้อ 1) — test เดิมอื่นที่ fail ให้รายงานหัวหน้าก่อน (design ความเสี่ยงข้อ 2-3)
+> เลข T57-T59 เว้นไว้ให้งานเก็บตกที่ทำพร้อมกัน
+
+- [x] T60: `services/date_window.py` — สูตรค่าเริ่มต้น (Create / จากวันที่) + exception นอก window
+  - ไฟล์: src/uat_tracker/services/date_window.py (ใหม่), tests/test_date_window.py (ใหม่)
+  - ทำอะไร: ค่าคงที่ (`SANITY`, `MIN_DATES = 10`, `CREATE_MONTHS_BEFORE/AFTER = 6/18`, `DATA_MARGIN_MONTHS = 3`, `P_LOW/P_HIGH = 5/95`, `SYSTEM_EDITOR`), `month_start`, `month_end`, `window_for_create`, `window_from_dates` (nearest-rank ด้วย integer `(p * n + 99) // 100` ห้ามใช้ float; < 10 ค่า -> สูตร Create), `OutsideWindow` mixin (`field`, `value`, `start`, `end`), `window_message` (EN, รูปแบบวันที่ `fmt` DD-Mon-YYYY, มี `window` + `Settings > Project`, ไม่มี `config.toml`), `check_in_window`; ยังไม่แตะไฟล์อื่น; test ระดับฟังก์ชัน: 2026-12-09 -> 2026-06-01..2028-06-30, 2027-08-31 -> 2027-02-01..2029-02-28, ข้ามปี / ก.พ. ปีอธิกสุรทิน, ชุดวันที่แบบ AC-W3 -> 2027-01-01..2028-06-30, ชุดแบบ AC-W4 (21 ค่า) -> 2026-05-01..2027-06-30, 9 ค่า / 0 ค่า -> สูตร Create, n ที่ float ceil ผิด (เช่น 60) ได้ rank ถูก
+  - AC ที่ครอบคลุม: AC-W1, AC-W2, AC-W4, AC-W5 (ส่วนสูตร)
+
+- [x] T61: `dates_in_workbook` — อ่านวันที่ทั้ง 3 ชีตบน copy ด้วยกติกาเดิม + sanity range
+  - ไฟล์: src/uat_tracker/services/date_window.py, tests/test_date_window.py
+  - ทำอะไร: `dates_in_workbook(path, header_overrides)` ตาม design: `TemporaryDirectory` + `copy_shared` -> `read_sheets` (defs `with_overrides`) -> `NORMALIZERS[name](rows, SANITY)` -> เก็บค่าจาก `fields[k]` + `fields[k + "_history"]` ของทุก `k in DATE_FIELDS` (import ภายในฟังก์ชันแบบ lazy); ไม่แตะไฟล์จริง (sha / mtime เท่าเดิม); test: workbook จาก `build_workbook` ที่มี ambiguous `10/8/2027`, bad `24/09/206`, `1/4/1900` ปน -> ไม่ถูกนับ (window จาก `window_from_dates` เท่ากับกรณีไม่มีค่าเหล่านั้น), ประวัติ `a => b` นับทั้งสองค่า, วันที่จริงของ Excel (`datetime`) นับ, header override ใช้ได้, ไฟล์ต้นฉบับไม่เปลี่ยน
+  - AC ที่ครอบคลุม: AC-W7 (และส่วนอ่านไฟล์ของ AC-W3, AC-W4)
+
+- [x] T62: ตั้ง window ตอนสร้าง / นำเข้า / migrate โปรเจกต์
+  - ไฟล์: src/uat_tracker/services/projects.py (`_new_project(..., dates=())`, `create_project`, `_import_file`, `_workbook_dates` ใหม่), src/uat_tracker/services/migrate_multi.py (`insert_project` ~บรรทัด 190), tests/test_date_window.py
+  - ทำอะไร: `_new_project` คำนวณ `window_from_dates(dates, date.fromisoformat(ts[:10]))` จาก `ts = now_iso()` ตัวเดียวกับ `created_at` แล้วใส่ `window_start` / `window_end` ใน dict ของ `insert_project` (transaction เดิม ไม่เพิ่ม event, detail ของ event "created" / "imported" ไม่เปลี่ยน); create ส่ง `dates=()`; `_import_file` (ครอบทั้ง `import_project` และ `import_project_link`) เรียก `_workbook_dates` หลังผ่าน validate / ชื่อซ้ำ / name — error ใด ๆ -> `log.warning` + `[]` (ไม่ทำให้ import fail); `migrate_multi` ใส่ `base.window_start/end` (ISO); test: AC-W1, W2 (ผ่าน `create_project` + `project_config`), AC-W3 (config `[rules]` 2026-08-01..2027-03-31 ไม่มีผล + import ครั้งแรกด้วย `run_import(open_project cfg)` ไม่มี review `out_of_window` และ field ไม่ `NULL`), AC-W4 (หลัง import ครั้งแรก `29/09/2028` / `1/4/1900` เข้า review, 20 ค่าปกติไม่เข้า), AC-W5 (< 10 ค่า และ 0 ค่า), AC-W6 (fake library แบบ `tests/test_excel_link.py`), AC-W8 (migrate single-file ด้วย base window 2026-08-01..2027-12-31), `_workbook_dates` ล้ม (monkeypatch raise) -> import สำเร็จ + สูตร Create
+  - AC ที่ครอบคลุม: AC-W1, AC-W2, AC-W3, AC-W4, AC-W5, AC-W6, AC-W8
+
+- [x] T63: backfill window ของโปรเจกต์เดิมใน `open_app_db` + precedence
+  - ไฟล์: src/uat_tracker/services/date_window.py (`backfill_windows`), src/uat_tracker/services/projects.py (`open_app_db`), tests/test_date_window.py
+  - ทำอะไร: `backfill_windows(appdb, base, now)` ตาม design (SELECT ก่อน ไม่มีแถวว่าง -> ไม่เปิด write transaction; ใน `transaction()` อ่านซ้ำ, เติมเฉพาะคอลัมน์ที่ว่างด้วย `base`, event action `"window"` editor `"system"` detail `"<start> .. <end> (migrated)"`, รวม archived); `open_app_db` เรียกหลังสร้าง `AppDb` ห่อ `try/except Exception` -> `log.warning` แล้วคืน appdb ตามปกติ; test: AC-W9 (A / B archived / C ตั้งแล้ว, config ไม่มี `[rules]`), AC-W10 (`load_config` ของ toml ที่มี `[rules]` 2026-08-01..2027-12-31), AC-W11 (เปิดครั้งที่สอง ไม่มี event ใหม่ ค่าเท่าเดิม), AC-W12 (`project_config` ได้ค่าใน app.db แม้ config `[rules]` ต่างกัน), AC-W13 (`load_config` ไฟล์ว่าง = 2026-08-01..2027-03-31 และ start > end ยัง `ValueError`), backfill raise (monkeypatch) -> `open_app_db` ไม่ raise; ยืนยันว่าเส้นทาง CLI (`cli._pick_project`) ผ่าน `open_app_db`
+  - AC ที่ครอบคลุม: AC-W9, AC-W10, AC-W11, AC-W12, AC-W13
+
+- [x] T64: error นอก window ใน edits / items / resolve (ไม่มี `config.toml`)
+  - ไฟล์: src/uat_tracker/services/edits.py, src/uat_tracker/services/items.py, src/uat_tracker/services/resolve.py, tests/test_date_window.py
+  - ทำอะไร: `OutsideWindowEditError(OutsideWindow, EditError)` ใน edits.py, `OutsideWindowResolveError(OutsideWindow, ResolveError)` ใน resolve.py; แทนการตรวจ 3 จุด (`edits.py:95-98`, `items._in_window`, `resolve.py:67-69`) ด้วย `check_in_window`; จุด re-wrap `except EditError -> ResolveError` ใน `resolve_conflict` คงข้อมูล window (`OutsideWindowResolveError`) ถ้าเป็น `OutsideWindow`; ลำดับการตรวจอื่นเหมือนเดิม; test: AC-W14 (`edit_item` 2027-05-10 กับ window 2026-08-01..2027-03-31 -> raise `EditError` ที่เป็น `OutsideWindow`, attr ครบ, `Settings` อยู่ใน `str(exc)`, ไม่มี `config.toml`, ค่าใน DB / pending / audit ไม่เปลี่ยน), AC-W15 (`add_task` / `add_application` / `add_defect` และ `resolve_review` แบบเดียวกัน), AC-W23 (สแกน `src/uat_tracker/services/*.py` ไม่มี `change the window in config.toml`), `tests/test_sync.py::test_dates_outside_window_refused` ยังผ่าน
+  - AC ที่ครอบคลุม: AC-W14, AC-W15, AC-W23
+
+- [x] T65: i18n 3 key + UI แสดงข้อความแปลของ error นอก window
+  - ไฟล์: src/uat_tracker/ui/i18n.py, src/uat_tracker/ui/dialogs.py (`error_text` ใหม่ + 4 จุด except), src/uat_tracker/ui/screens/conflicts.py (2 จุด), src/uat_tracker/ui/screens/defects.py (1 จุด), src/uat_tracker/ui/screens/history.py (1 จุด), src/uat_tracker/ui/screens/settings.py (`proj.window_note` เปิด `wrap_text`), tests/test_date_window.py
+  - ทำอะไร: เพิ่ม `proj.window_out`, `proj.window_rereading` และแก้ `proj.window_note` ตามตารางใน design (EN / TH ครบ placeholder ตรงกัน); `error_text(exc)`: `OutsideWindow` -> `t("proj.window_out", field=field_label(exc.field), date=fmt(exc.value), start=fmt(exc.start), end=fmt(exc.end))` (lazy import `field_label` จาก `screens/conflicts.py`) อื่น ๆ -> `str(exc)`; เปลี่ยน `error(self, str(exc))` เป็น `error(self, error_text(exc))` เฉพาะจุดที่ระบุใน design (ข้อความ error อื่นเหมือนเดิมทุกตัวอักษร); test: AC-W16 (TH มี `Settings`, `01-Aug-2026`, `31-Mar-2027`; EN มี `Settings > Project`; ทั้งสองไม่มี `config.toml`), AC-W17 (3 key ไม่ว่าง + placeholder เท่ากัน), error ที่ไม่ใช่ window ได้ `str(exc)` เดิม, test i18n เดิมผ่าน
+  - AC ที่ครอบคลุม: AC-W16, AC-W17
+
+- [x] T66: Settings — เปลี่ยน window แล้วอ่าน Excel ใหม่ทันที
+  - ไฟล์: src/uat_tracker/services/projects.py (`reread_after_window` ใหม่), src/uat_tracker/ui/screens/settings.py (`_save`, `_reread_after_window` ใหม่), tests/test_date_window.py
+  - ทำอะไร: `reread_after_window(cfg, repo, editor)` -> `None` เมื่อไม่มีไฟล์ / ไฟล์หาย / `S_PAUSED`, ไม่งั้น `run_import(cfg, repo, editor=editor)` (channel import, ไม่แก้ importer — design ยืนยันแล้วว่า re-import sha เดิมปิด review `out_of_window` เป็น `superseded` และคืนค่าวันที่); `_save`: จำ `window_changed`; ถ้าเปลี่ยน -> หลัง `reload_cfg` เรียก `_reread_after_window()` = `app.restart_sync()` แล้ว `run_in_worker(t("proj.window_rereading"), job, done, failed)` โดย job ถือ `project_repo(cfg)` + `sync_locked(cfg)`; `done` -> `info(set.saved)` + `refresh_all`; `failed` -> `error(friendly(exc))` + `refresh_all`; ไม่เปลี่ยน window -> โค้ดเดิมทุกบรรทัด (ไม่มี restart / import); test: AC-W18 service (import ด้วย 2026-08-01..2027-03-31 -> `10/05/2027` เป็น `NULL` + review open -> `set_window` 2026-08-01..2027-12-31 -> `reread_after_window` -> field = 2027-05-10, review ไม่อยู่ใน `open_reviews()`, sha ไฟล์เท่าเดิม) + AC-W18 UI (`_save` ด้วย fake app, spy `restart_sync`, `wait_for_workers()`), AC-W19 (หดเป็น ..2027-02-28 -> 2027-03-15 เป็น `NULL` + review `out_of_window` ใหม่), AC-W20 (บันทึกโดย window เท่าเดิม -> `reread_after_window` / `run_import` / `SyncService.pull` / `restart_sync` ไม่ถูกเรียก), paused / ไฟล์หาย -> คืน `None` ไม่ raise
+  - AC ที่ครอบคลุม: AC-W18, AC-W19, AC-W20
+
+- [x] T67: เอกสาร — `config.full.example.toml` และ README (รออนุมัติแก้ `OLD_LONG`)
+  - ไฟล์: config.full.example.toml (คอมเมนต์ใต้ `[rules]` บรรทัด 17), README.md (บรรทัด 55), tests/test_date_window.py, tests/test_short_config.py (`OLD_LONG` บรรทัดคอมเมนต์ `[rules]` เท่านั้น — **qa-tester หลังหัวหน้าแจ้งผลอนุมัติ**)
+  - ทำอะไร: แทนคอมเมนต์ตามร่างใน design (ASCII, ไม่มี BOM, มี `Settings`, ค่า `date_window_start/end` active คงเดิม) และแถว README "Date window" ตามร่าง (ไม่มี `date_window_start`, มี `Settings`); ไม่แตะ `config.example.toml` / `config.demo.toml` / `packaging/`; test: AC-W21 (คอมเมนต์ใน section `[rules]` มี `Settings`, `test_ac_k6_*` / `test_ac_k7_*` ผ่าน), AC-W22 (แถว Date window ของ README); ถ้ายังไม่ได้อนุมัติ ให้รายงานว่า `test_old_long_embedded_matches_full_reference` fail เพราะงานนี้ (คาดไว้)
+  - AC ที่ครอบคลุม: AC-W21, AC-W22
+
+- [x] T68: รัน test ทั้งหมด + ตรวจไม่ถดถอย
+  - ไฟล์: (ไม่มี source — แก้เฉพาะถ้า test ไม่ผ่าน)
+  - ทำอะไร: `pytest -q` ทั้งหมด; ยืนยันว่า test เดิมผ่านโดยไม่แก้ โดยเฉพาะ `tests/test_short_config.py` (AC-K1..K13 ยกเว้น `OLD_LONG` ที่อนุมัติ), `tests/test_sync.py`, `tests/test_import.py`, `tests/test_projects.py`, `tests/test_excel_link.py`, `tests/test_link_other_org.py`, `tests/test_ui_relink_link.py`, `tests/test_status_dropdown.py`, `tests/test_t15_template_docs.py`, `tests/test_optional_excel_path.py`, `tests/test_delete_project.py`, `tests/test_ui.py` (design ความเสี่ยงข้อ 2: โปรเจกต์ที่ create / import ใน test ได้ window ใหม่); หา test ของ B2 (AC-8..AC-12 section "Sync bug fixes") และรายงานว่าพบ / ผ่านหรือไม่ (design ความเสี่ยงข้อ 3); fail ใหม่ให้รายงานหัวหน้าก่อนแก้ test เดิม
+  - AC ที่ครอบคลุม: AC-W24
+  - 09-Dec (developer): T60-T68 done; `tests/test_date_window.py` 59 passed; full `pytest -q` 1465 passed / 0 failed (existing tests untouched except the approved `OLD_LONG` [rules] comment in tests/test_short_config.py); B2 (AC-8..AC-12 of "Sync bug fixes") tests not found by name in tests/ (design risk 3)
+
+## แก้จาก Code Review 2026-12-09 (🟡 ข้อ 1-2) — ผู้ใช้อนุมัติแก้ทั้งสองข้อ
+
+- [x] T69: reread หลังเปลี่ยน window ชน `SyncBusy` แล้วสั่งอ่านใหม่ไม่ได้ (🟡 ข้อ 1)
+  - ไฟล์: src/uat_tracker/services/importer.py (`S_REREAD`, `request_reread`, `reread_editor`, ล้าง flag ใน `run_import`), src/uat_tracker/services/sync.py (`pull`, `_import(reread_by)`), src/uat_tracker/ui/screens/settings.py (`_reread_after_window`), src/uat_tracker/services/projects.py (docstring `reread_after_window`), src/uat_tracker/ui/i18n.py (`proj.window_reread_later`), tests/test_reread_pending.py (ใหม่), tests/test_date_window.py (assertion ของ test busy เดิม 1 บรรทัด + ชื่อ test)
+  - ทำอะไร: เมื่อ window เปลี่ยน Settings เก็บ setting `sync.reread_window` = JSON `{editor, start, end}` ใน DB ของโปรเจกต์ **ก่อน** `restart_sync()`; `SyncService.pull` ถ้ามีคำขอที่ตรงกับ window ของ cfg และไฟล์มีอยู่ -> อ่านไฟล์แม้ sha เดิม ด้วย `run_import(cfg, repo, editor=<ผู้ที่บันทึก Settings>)` (channel import เหมือน reread เดิม); `run_import` ที่สำเร็จด้วย window เดียวกับคำขอ (reread ทันที / sync / Import from Excel) ล้าง flag ใน transaction เดียวกับข้อมูล; sync ที่ยังใช้ window เก่าไม่รับคำขอและไม่ล้าง; paused / ไฟล์หาย -> flag ค้างจนอ่านได้ (Import from Excel / relink); ยังทำ reread ทันทีเหมือนเดิม; `SyncBusy` -> info `proj.window_reread_later` ("จะอ่านใหม่อัตโนมัติในการซิงก์รอบถัดไป") หรือ `set.saved` ถ้า sync อ่านไปแล้ว; ไม่สลับลำดับ restart/reread (เหตุผล: ถ้า reread ก่อน restart, SyncThread เก่าที่ยังใช้ window เก่าอาจอ่านไฟล์ทับหลัง reread ทำให้วันที่กลับเป็น NULL อีก)
+- [x] T70: ข้อความ TH ของ `proj.window_out` ชี้ไปเมนูภาษาไทย (🟡 ข้อ 2)
+  - ไฟล์: src/uat_tracker/ui/i18n.py, tests/test_date_window_qa.py (assertion ข้อความ TH เดิม 2 จุด), tests/test_reread_pending.py
+  - ทำอะไร: TH "... แก้ช่วงวันที่ได้ที่ ตั้งค่า (Settings) > โปรเจกต์" (AC-W16 ยังมี `Settings`); ตรวจ key TH ใหม่อื่น (`proj.window_note`, `proj.window_rereading`) ไม่มีการอ้างเมนู Settings
+
+## Database Connector จากหน้า Test Progress (09-Dec-2026) — design draft อ้างอิง spec discovery/clarification 2026-12-09
+
+> งานในรายการนี้ยังไม่ใช่ implementation approval. T71 ต้องทำก่อนทุกงานอื่นและพิสูจน์ capability ของ Connector จากเจ้าของระบบ/เอกสาร/การทดลองที่ปลอดภัย. ถ้า preselect ไม่รองรับ ให้ขอ decision ใหม่สำหรับการเปิด Connector ปกติให้ผู้ใช้เลือกเอง; ถ้า supported launch หรือ export ทำไม่ได้ ให้หยุดและรายงาน blocker. ห้ามแต่ง API/CLI/deep link/protocol/output schema, ห้าม UI automation, ห้าม direct-write `tracker.db`, และห้ามเก็บ DB credentials ใน Planning Progress.
+
+- [!] T71: Discovery gate — ยืนยัน Connector executable/version, invocation, preselection และ export/output
+  - ไฟล์: docs/spec.md (เพิ่มบันทึกผล/คำถามหลังได้รับหลักฐาน), docs/design.md (ปรับเฉพาะเมื่อมีผล discovery และยังคง version history)
+  - ทำอะไร: ขอเจ้าของ Connector/IT ระบุ executable และ version พร้อมเอกสารทางการ; พิสูจน์ supported launch จาก Planning Progress, preselect Group/Script, การคงให้ผู้ใช้ตรวจและกด Run เอง, selected-app context ที่จำเป็น, และ export/output/หลักฐานผล โดยใช้ข้อมูลทดสอบที่อนุมัติ; บันทึกผู้ยืนยัน/วันที่/หลักฐาน/ข้อจำกัด. ถ้า preselect ไม่ได้แต่เปิดปกติและ export รองรับ ให้เสนอ fallback A เพื่อขอ decision ใหม่; ถ้า launch/output ไม่มีทางที่รองรับ ให้หยุด ไม่เริ่ม T72-T77 และส่ง blocker กลับหัวหน้า/ผู้ใช้. ห้ามใช้ automation จำลอง UI.
+  - AC ที่ครอบคลุม: AC-I13, AC-I14, AC-I15, AC-I16, AC-I17, AC-I18, AC-I19, AC-I20, AC-I21, AC-I22, AC-I23, AC-I24, AC-I25 (เฉพาะส่วน discovery/capability; การผ่าน task ไม่ใช่อนุมัติ implementation)
+
+- [!] T72: ยืนยัน configuration, mapping และ security policy
+  - ไฟล์: ยังไม่กำหนด; อาจมี config/service docs/tests หลังได้ decision
+  - ทำอะไร: หลัง T71 และการยืนยัน scope จากผู้ใช้/เจ้าของ Connector ระบุชื่อ Group/Script จริง (ห้ามใช้ `SQL Script` เป็นชื่อจริง), selected application key, ผู้รับผิดชอบ mapping, output fields, source-of-truth, duplicate/conflict และตำแหน่ง/รูปแบบ export; ให้ owner/IT ยืนยัน identity, permissions, credential handling, audit fields/retention และ security policy; เสนอที่เก็บ config ที่ไม่เก็บ credential แล้วรออนุมัติก่อนสร้าง schema/config/API ภายใน
+  - AC ที่ครอบคลุม: AC-I14, AC-I17, AC-I21, AC-I23, AC-I24
+  - Dependency/blocker: T71 ผ่าน, decision สำหรับ fallback (ถ้าจำเป็น), ผู้ใช้/เจ้าของระบบ/IT ยืนยัน mapping/output/security และอนุมัติ implementation แยก
+
+- [!] T73: Toolbar launch interaction สำหรับ application row ที่เลือก
+  - ไฟล์: `src/uat_tracker/ui/screens/test_progress.py`, `src/uat_tracker/ui/i18n.py`, module launcher ที่ T71/T72 ยืนยัน (ยังไม่กำหนด)
+  - ทำอะไร: เพิ่ม toolbar action ในหน้า Test Progress; ทำงานเฉพาะ application row ที่เลือกหนึ่งรายการ, disabled เมื่อไม่มี selection, ส่งเฉพาะ context ที่ supported, แล้วเปิด Connector ตาม invocation ที่พิสูจน์แล้ว. ผู้ใช้ตรวจ Group/Script และกด Run เอง; action ห้ามสั่ง Run. ถ้าใช้ fallback A ต้องมี decision ใหม่ก่อนเปลี่ยนจาก B.
+  - AC ที่ครอบคลุม: AC-I13, AC-I15, AC-I20, AC-I22
+  - Dependency/blocker: T71 ผ่านและ T72 mapping/config ได้รับอนุมัติ; supported launch และ security policy ได้รับอนุมัติ
+
+- [!] T74: Import ผล export — validation, preview และ confirmation ก่อนเปลี่ยนข้อมูล
+  - ไฟล์: service/import ที่เลือกหลังยืนยัน contract, UI preview/confirmation, `src/uat_tracker/ui/i18n.py`, tests ใหม่
+  - ทำอะไร: รับเฉพาะ export ตาม format/path ที่ T71/T72 ยืนยัน; validate schema, identity, required fields, duplicate/conflict และค่าที่อยู่นอกกติกา; แสดง preview/errors; Cancel/ปิด dialog ไม่เปลี่ยนข้อมูล; หลังผู้ใช้ confirm เท่านั้นจึงเรียก business/service layer ที่ตรวจ role, validation, audit และ write-back. เลือกใช้ `services.edits.edit_item` หรือออกแบบ batch service หลังตรวจ mapping; ห้ามเขียน repository/`tracker.db` โดยตรง.
+  - AC ที่ครอบคลุม: AC-I16, AC-I23, AC-I24
+  - Dependency/blocker: T71 export/output proof และ T72 field mapping, import semantics, security policy ได้รับอนุมัติ
+
+- [!] T75: Audit, error/cancel lifecycle และ security enforcement
+  - ไฟล์: module/service launcher/import, UI status/messages, `src/uat_tracker/ui/i18n.py`, tests ใหม่ (ระบุไฟล์หลัง contract ได้ข้อสรุป)
+  - ทำอะไร: ใช้ policy ที่ owner/IT อนุมัติใน T72; บันทึก audit fields/retention และ success evidence ตามข้อมูลที่ Connector ส่งได้จริง; แยก launch failure, user cancel, export missing/invalid, import validation failure และ apply failure; ห้ามแสดง completed/success หากไม่มีหลักฐาน; บังคับใช้ identity/permissions ที่ตกลง ใช้ credential ใน Connector เท่านั้นและไม่ persist credential ใน Planning Progress; บันทึกข้อมูลอ่อนไหวให้น้อยที่สุด.
+  - AC ที่ครอบคลุม: AC-I16, AC-I17, AC-I24
+  - Dependency/blocker: T71-T74 ผ่านและ contract คงที่; security owner/IT อนุมัติใน T72
+
+- [!] T76: Tests สำหรับ mapping, launch, preview/import, cancel/error และ security boundaries
+  - ไฟล์: tests ใหม่/ที่มีอยู่ตาม module ที่อนุมัติ; QA อัปเดตสถานะในเอกสาร
+  - ทำอะไร: ใช้ fake supported-launch adapter และ fixture export ที่ไม่มีข้อมูลจริง; ตรวจ selected/ไม่มี selection, ไม่สั่ง Run, mapping, invalid/duplicate/missing fields, preview ไม่เขียนก่อน confirm, cancel ไม่เปลี่ยนข้อมูล, confirm ผ่าน service validation/role/audit/write-back, error ไม่รายงาน success, ไม่มี credential/direct DB access. Qt ใช้ QApplication offscreen ตาม convention; ทดสอบ Connector/DB จริงเฉพาะ manual check ที่ owner อนุมัติและไม่ใช้ production data.
+  - AC ที่ครอบคลุม: AC-I13, AC-I15, AC-I16, AC-I17, AC-I20, AC-I22, AC-I23, AC-I24
+  - Dependency/blocker: T72-T75 เสร็จและ contract คงที่; implementation approval
+
+- [!] T77: เอกสาร, build/package และ end-to-end handoff verification
+  - ไฟล์: README.md, `packaging/`/build files (เฉพาะเมื่อ deployment model ที่ยืนยันต้องเปลี่ยน), tests/manual checklist
+  - ทำอะไร: บันทึก prerequisite/version/configuration ที่อนุมัติ, วิธีเปิด Connector และ export/import, role/security, cancel/error recovery และ known limitations; เปลี่ยน build/package เฉพาะเมื่อ executable/resource ต้อง bundle ตามหลักฐาน; ตรวจ package clean install โดยไม่มี credential และ end-to-end ด้วย Connector รุ่นที่ระบุ โดยผู้ใช้ยังเป็นผู้กด Run เอง.
+  - AC ที่ครอบคลุม: AC-I15, AC-I16, AC-I17, AC-I19, AC-I22, AC-I24, AC-I25
+  - Dependency/blocker: T71-T76 ผ่าน, owner/IT ยืนยัน deployment และ security, implementation approval
+  - 09-Dec (developer): T69-T70 done; tests/test_reread_pending.py 14 ใหม่; full `pytest -q` 1512 passed / 0 failed
+
+## Addendum — 2026-12-09 — ผล Discovery T71: Database Connector
+
+- T71 อยู่สถานะ `[!]` blocked pending user decision และการยืนยัน scope/เจ้าของงานแก้จาก owner ของ Database Connector; ผล discovery ไม่อนุมัติ implementation. T72-T77 คงสถานะ `[!]` และห้ามเริ่มงาน implementation.
+- หลักฐานที่ตรวจ: README ระบุ workflow GUI (`python database_connect_gui.py`), `Run Group` และ Excel/CSV export เป็นการกระทำใน GUI; เปิดได้หน้าต่างเดียวและเปิดซ้ำยกหน้าต่างเดิม. Targeted source search ไม่พบ `sys.argv`, `argparse`, command dispatcher ใต้ `__main__` หรือ supported external preselection API.
+- ข้อสรุปจำกัดเฉพาะ README และ source/repository version ที่ตรวจ: ยังไม่พบ supported launch/preselection contract; นี่ไม่ใช่ข้อพิสูจน์ว่าไม่มีวิธีภายนอกอื่นในทุกเวอร์ชัน. GUI export มีอยู่ แต่ยังไม่มี automated result contract สำหรับยืนยันผลหรือส่งผลกลับ. ไม่ได้ตรวจหรือพิมพ์ runtime SQL/profile secrets.
+- ทางเลือก B: ขออนุมัติ scope/design แยกใน Database Connector repo เพื่อเพิ่ม official inter-process launch contract ที่ยกหน้าต่างเดิมขึ้นและเลือก Group/Script ที่ map แล้วให้ผู้ใช้ตรวจและกด Run เอง. ต้องมี owner approval แยกก่อนเริ่มงาน Connector.
+- Manual fallback: เปิด Connector ตามปกติ; ผู้ใช้เลือก Group/Script, กด Run และ export CSV/XLSX ผ่าน GUI; จากนั้น Planning Progress รับไฟล์และแสดง preview ก่อนผู้ใช้ยืนยัน import. ยังต้องกำหนด output format, target data/field mapping, ตำแหน่งไฟล์ และ return behavior.
+- คำตัดสินที่ต้องได้ก่อนเดินต่อ: เลือกทางเลือก B หรือ manual fallback, ระบุ owner/approval, และยืนยัน output format, target fields/mapping, หลักฐานผลและ return behavior. คงข้อห้าม UI automation, direct-write `tracker.db` และเก็บ credentials ใน Planning Progress.

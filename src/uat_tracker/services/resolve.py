@@ -19,6 +19,7 @@ from ..parsing.dates import DateWindow, fmt
 from ..parsing.status import normalize_defect_status, normalize_task_status
 from ..parsing.text import parse_number
 from .auth import RESOLVE, Actor, require
+from .date_window import OutsideWindow, check_in_window
 from .edits import EditError, edit_item, validate_value
 from .importer import display
 from .values import DROP, canon, compose_date_cell, derive_excel_value, typed
@@ -26,6 +27,17 @@ from .values import DROP, canon, compose_date_cell, derive_excel_value, typed
 
 class ResolveError(Exception):
     pass
+
+
+class OutsideWindowResolveError(OutsideWindow, ResolveError):
+    """A date outside the project's window (field, value, start, end for the UI text)."""
+
+
+def _resolve_error(exc: EditError) -> ResolveError:
+    """EditError -> ResolveError, keeping the window data of a date outside the window."""
+    if isinstance(exc, OutsideWindow):
+        return OutsideWindowResolveError(exc.field, exc.value, exc.start, exc.end)
+    return ResolveError(str(exc))
 
 
 def _now() -> str:
@@ -64,9 +76,7 @@ def resolve_review(cfg, repo, review_id: int, value: str | None, *, actor: Actor
                 iso = datetime.fromisoformat(value[:10]).date().isoformat()
             except ValueError:
                 raise ResolveError(f"Not a date: {value!r} (use YYYY-MM-DD)")
-            if not (cfg.window_start.isoformat() <= iso <= cfg.window_end.isoformat()):
-                raise ResolveError(f"{iso} is outside the project date window ({cfg.window_start} .. "
-                                   f"{cfg.window_end}); change the window in config.toml first")
+            check_in_window(cfg, base, iso, OutsideWindowResolveError)
             replacement = iso
         else:
             replacement = DROP
@@ -146,7 +156,7 @@ def resolve_conflict(cfg, repo, conflict_id: int, choice: str, *, actor: Actor, 
         try:
             v = validate_value(sheet, field, new_value)
         except EditError as exc:
-            raise ResolveError(str(exc))
+            raise _resolve_error(exc) from exc
         with repo.transaction():
             repo.clear_pending(sheet, item_id, field)
             repo.resolve_conflict(conflict_id, resolution="new", resolved_value=canon(field, v),
@@ -155,7 +165,7 @@ def resolve_conflict(cfg, repo, conflict_id: int, choice: str, *, actor: Actor, 
                 changed = edit_item(cfg, repo, sheet, item_id, {field: v}, actor=actor, reason=label,
                                     now=now, in_transaction=False)
             except EditError as exc:
-                raise ResolveError(str(exc))
+                raise _resolve_error(exc) from exc
             if not changed:                              # same as the DB value: still write it to Excel
                 repo.upsert_pending(sheet, item_id, field, value=canon(field, v),
                                     excel_value=derive_excel_value(field, v), now=now, reason=label,

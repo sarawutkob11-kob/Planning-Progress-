@@ -21,6 +21,7 @@ from ..excel.sheets import DEFECT_LIST, NUMBER_FIELDS, TEST_PROGRESS, UAT_PLAN, 
 from ..parsing.dates import DateWindow
 from ..parsing.status import normalize_defect_status, normalize_task_status
 from .auth import EDIT, Actor, require
+from .date_window import OutsideWindow, check_in_window
 from .importer import display
 from .values import canon, compose_date_cell, derive_excel_value, typed
 
@@ -31,6 +32,10 @@ _EMAIL = re.compile(r"^[^@\s;]+@[^@\s;]+\.[^@\s;]+$")
 
 class EditError(Exception):
     pass
+
+
+class OutsideWindowEditError(OutsideWindow, EditError):
+    """A date outside the project's window (field, value, start, end for the UI text)."""
 
 
 def _now() -> str:
@@ -93,9 +98,8 @@ def edit_item(cfg, repo, sheet: str, item_id: str, changes: dict, *, actor: Acto
     if in_conflict:
         raise EditError("Resolve the open conflict first (Conflict Center): " + ", ".join(in_conflict))
     for f, v in new.items():
-        if f in DATE_FIELDS and v and not (cfg.window_start.isoformat() <= v <= cfg.window_end.isoformat()):
-            raise EditError(f"{f}: {v} is outside the project date window "
-                            f"({cfg.window_start} .. {cfg.window_end}); change the window in config.toml first")
+        if f in DATE_FIELDS:
+            check_in_window(cfg, f, v, OutsideWindowEditError)
     changed = {f: v for f, v in new.items() if canon(f, v) != canon(f, rec.get(f))}
     if not changed:
         return []

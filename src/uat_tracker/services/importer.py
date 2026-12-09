@@ -94,6 +94,42 @@ def last_saved_by(xlsx: Path) -> str | None:
 
 
 S_PAUSED = "sync.paused"        # multi-project: set by "Clear project data" until "Import from Excel"
+S_REREAD = "sync.reread_window"  # JSON {"editor", "start", "end"}: window changed, read the file once again
+
+
+def request_reread(repo, cfg: Config, editor: str) -> None:
+    """The date window changed (W-6): the file must be read again with cfg's window, even if it did not change.
+    Cleared by the next successful import with that window (the Settings reread, the sync, Import from Excel)."""
+    value = {"editor": editor, "start": cfg.window_start.isoformat(), "end": cfg.window_end.isoformat()}
+    with repo.transaction():
+        repo.set_setting(S_REREAD, json.dumps(value, ensure_ascii=False))
+
+
+def _reread_request(repo) -> dict | None:
+    """The stored request; {} when the value can't be read (cleared by the next import); None when not set."""
+    raw = repo.get_setting(S_REREAD)
+    if not raw:
+        return None
+    try:
+        val = json.loads(raw)
+    except ValueError:
+        return {}
+    return val if isinstance(val, dict) else {}
+
+
+def reread_editor(repo, cfg: Config) -> str | None:
+    """Who asked for a reread with cfg's window, or None (no request, or it is for another window, e.g. a
+    sync still running with the old window must not read for it)."""
+    req = _reread_request(repo)
+    if not req or (req.get("start"), req.get("end")) != (cfg.window_start.isoformat(), cfg.window_end.isoformat()):
+        return None
+    return str(req.get("editor") or "") or getpass.getuser()
+
+
+def _reread_done(repo, cfg: Config) -> bool:
+    """A successful import with cfg's window answers the request (or a value that can't be read)."""
+    req = _reread_request(repo)
+    return req is not None and (not req or reread_editor(repo, cfg) is not None)
 
 
 class ImportPaused(Exception):
@@ -173,6 +209,8 @@ def run_import(cfg: Config, repo, editor: str | None = None, source: Path | None
                 stats[name] = st
             if dv_state is not _NOT_CHECKED:
                 repo.set_setting(S_STATUS_DV, dv_state)
+            if _reread_done(repo, cfg):
+                repo.set_setting(S_REREAD, None)
     except Exception as exc:
         log.error("Import failed", exc_info=True)
         repo.finish_run(run_id, finished_at=_now(), result="failed", message=str(exc),

@@ -14,7 +14,8 @@ from datetime import date, datetime
 from ..domain.models import CHANNEL_APP, DATE_FIELDS, HISTORY_SUFFIX, NOTE_SUFFIX
 from ..excel.sheets import DEFECT_LIST, TEST_PROGRESS, UAT_PLAN
 from .auth import ADD_APP, ADD_DEFECT, ADD_TASK, Actor, require
-from .edits import EditError, validate_value
+from .date_window import check_in_window
+from .edits import EditError, OutsideWindowEditError, validate_value
 from .values import canon
 
 ROW = "(row)"
@@ -24,9 +25,9 @@ def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
-def _in_window(cfg, f, v):
-    if f in DATE_FIELDS and v and not (cfg.window_start.isoformat() <= v <= cfg.window_end.isoformat()):
-        raise EditError(f"{f}: {v} is outside the project date window ({cfg.window_start} .. {cfg.window_end})")
+def _in_window(cfg, f: str, v) -> None:
+    if f in DATE_FIELDS:
+        check_in_window(cfg, f, v, OutsideWindowEditError)
 
 
 def _create(cfg, repo, sheet, item_id, fields: dict, *, editor, now, label):

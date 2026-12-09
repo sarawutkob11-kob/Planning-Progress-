@@ -1012,3 +1012,324 @@ class SyncService:
 8. **manual import (UI / cli) ถือ `sync_locked`** ไม่ซ่อมทันที: บันทึก setting แล้ว SyncThread ซ่อมใน `pull()` รอบ poll ถัดไป (`poll_s`, default 60 s) หรือเมื่อไฟล์เปลี่ยน — ตรง Q3 แต่ไม่ใช่ "ทันที" หลังกดปุ่ม
 9. **`tools/build_template.py`** ถ้าวันหลังสร้าง template ใหม่จากไฟล์จริงที่มี Status DV แล้ว JSON จะมี DV ของ Status ติดมา — `set_openpyxl_status_dv` ตัดซ้ำให้ (ไม่แก้ tool ในรอบนี้)
 10. **performance** `check_snapshot` อ่าน XML 3 ชีตด้วย iterparse ต่อ import (ไม่โหลดเซลล์ลง memory); ไม่เปิด Excel เมื่อครบ
+
+---
+
+# 2026-12-09 — ช่วงวันที่ของโปรเจกต์ (date window) ต่อโปรเจกต์ ไม่ผูกกับค่าตายตัว / config.toml
+
+อ้างอิง: `docs/spec.md` section "2026-12-09 — Change request: ช่วงวันที่ของโปรเจกต์ (date window) ..." (W-1..W-8, AC-W1..AC-W24) ผู้ใช้อนุมัติตามข้อแนะนำทุกข้อ: **Q1** Import = P5 − 3 เดือน .. P95 + 3 เดือน (ต้องมี >= 10 วันที่) ไม่พอใช้สูตร Create, Create = เดือนที่สร้าง − 6 .. + 18 เดือน; **Q2** `[rules] date_window_*` ใช้แค่เติมค่าครั้งเดียวให้โปรเจกต์เดิม + โหมด single-file; **Q3** โปรเจกต์เดิมคงค่าที่ใช้อยู่ (ไม่คำนวณใหม่)
+
+## ภาพรวมแนวทาง
+1. **module ใหม่ `services/date_window.py`** รวมทุกอย่างของ window ที่เป็นของใหม่: คำนวณค่าเริ่มต้น (สูตร Create / สูตรจากข้อมูล), อ่านวันที่จาก workbook บน copy, เติมค่าโปรเจกต์เดิม (backfill) และ exception "นอก window" ที่ UI แปลได้ — `projects.py`, `edits.py`, `items.py`, `resolve.py` เรียกใช้ ไม่มี logic ซ้ำหลายที่
+2. **ตั้ง window ตอนสร้างแถวโปรเจกต์** `_new_project` (ทางเดียวของ create / import / import link) คำนวณ window แล้วใส่ใน `insert_project` dict เดียวกัน (transaction เดียว ไม่มี event เพิ่ม); migrate single-file ใส่ค่าจาก `base` ตรง ๆ
+3. **อ่านวันที่จากไฟล์ตอน Import ด้วยกติกาเดิมทั้งหมด** copy ไฟล์ (`copy_shared` แบบ `validate_workbook`) -> `read_sheets` -> `NORMALIZERS` ด้วย `SANITY = DateWindow(2000-01-01, 2099-12-31)` แล้วเก็บค่าจาก `item.fields[k]` และ `item.fields[k + "_history"]` ของทุก `k in DATE_FIELDS` — ได้เฉพาะ token ที่ parse ชัดเจน (ambiguous / bad / นอก sanity ถูกตัดไปเป็น problem โดย normalizer อยู่แล้ว) และใช้แถวชุดเดียวกับที่ import จะเห็นจริง (ข้าม group header, Grand Total, แถว Defect ว่าง) โดยไม่ต้องเขียน parser ใหม่ (AC-W7)
+4. **backfill ใน `projects.open_app_db(base)`** ทุกเส้นทางที่เปิด `app.db` ผ่านฟังก์ชันนี้: UI (`ui/app.py:215`, `ui/projects.py`), CLI ทุกคำสั่งที่ใช้โปรเจกต์ (`cli._pick_project`), `cli_project`, scheduled job (`run-daily` / `run-weekly --scheduled` ผ่าน `cli.main` -> `_pick_project`) และ `migrate_multi` — จึงครบ UI / CLI / scheduled job ในจุดเดียว และ `base` ที่ส่งเข้ามาคือ config.toml ของเครื่องนั้น (= ค่าที่โปรเจกต์ใช้อยู่จริง) `storage/sqlite_repo.py:45` สร้าง `AppDb` เพื่อ migrate schema อย่างเดียว ไม่ต้อง backfill (เปิดโปรเจกต์ทุกทางผ่าน `open_app_db` ก่อนเสมอ)
+5. **error นอก window** exception class ใหม่ที่ยังเป็น `EditError` / `ResolveError` เหมือนเดิม (caller เดิมและ `tests/test_sync.py::test_dates_outside_window_refused` (`match="window"`) ไม่กระทบ) แต่มี `field`, `value`, `start`, `end` ให้ UI แปลด้วย `t("proj.window_out", ...)` ผ่านตัวช่วยเดียว `error_text(exc)` (แบบเดียวกับ `AttachmentDirError` + `proj.att_<code>`)
+6. **อ่านใหม่หลังเปลี่ยน window (W-6)** Settings `_save` เมื่อ window เปลี่ยน -> `app.restart_sync()` (SyncThread ใหม่ได้ cfg ที่มี window ใหม่) -> งาน background `projects.reread_after_window(cfg, repo, editor)` = `run_import` ไฟล์เดิมแม้ sha เท่าเดิม
+
+### ผลการตรวจ importer กับ re-import ไฟล์เดิม (sha เดิม) — ข้อที่ pm ให้ยืนยัน
+**ไม่ต้องแก้ importer** `run_import` ไม่เทียบ sha (การข้ามไฟล์ที่ไม่เปลี่ยนอยู่ที่ `SyncService.pull` -> `file_changed()` เท่านั้น) เมื่อเรียกตรงด้วย window ใหม่:
+- `normalize` ให้ `item.fields[k]` = วันที่ (เดิม `NULL`) -> `_sync_sheet` เห็นเป็น `changed` -> `update_item` + audit (AC-W18 ค่ากลับมา)
+- `_sync_reviews`: key ของ review `(item_id, field, raw, "out_of_window", token)` ไม่อยู่ใน `current` แล้ว -> review ที่ `open` ถูก set เป็น `superseded` (ไม่อยู่ใน `open_reviews()`) = AC-W18; หด window -> problem ใหม่ -> `insert_review` + field เป็น `NULL` = AC-W19 (ถ้ามี review key เดียวกันที่ PMO resolve ไปแล้ว จะไม่สร้างซ้ำ = พฤติกรรมเดิม)
+- conflict `actual_after_planned` ไม่เกิดจากการอ่านซ้ำ เพราะต้องมี `baseline != raw` (ข้อความในเซลล์ไม่เปลี่ยน)
+- field ที่มี pending write-back / conflict เปิดอยู่ยังถูก freeze ตาม `_apply_sync_rules` เดิม (ถูกต้อง)
+สิ่งที่ขาดจริงคือ **ไม่มีใครเรียก import** หลังเปลี่ยน window (sha เท่าเดิม) และ **SyncThread ถือ cfg เก่า** (`AppController.open_project` สร้าง `SyncThread(ctx.cfg)` ครั้งเดียว) — แก้ใน Settings ตามข้อ 6
+
+เหตุผลที่เลือก `run_import` (channel `import`, editor = ผู้ที่บันทึก Settings) แทน `SyncService.pull(force=True)`: audit ของค่าที่กลับมาจะเป็น "Excel import" โดย PMO ที่เปลี่ยน window ไม่ใช่ "Edited in Excel (last saved by ...)" ที่ชี้ผิดคน ผลต่อ item / review เท่ากัน (spec W-6 ระบุ "เทียบเท่า" ไม่บังคับ method)
+
+## ไฟล์ที่สร้าง / แก้
+
+| ไฟล์ | สิ่งที่เปลี่ยน |
+|---|---|
+| `src/uat_tracker/services/date_window.py` (ใหม่) | ค่าคงที่, `month_start`, `month_end`, `window_for_create`, `window_from_dates`, `dates_in_workbook`, `backfill_windows`, `OutsideWindow` (mixin), `window_message`, `check_in_window` |
+| `src/uat_tracker/services/projects.py` | `open_app_db` เรียก `backfill_windows`; `_new_project(..., dates=())` ใส่ `window_start` / `window_end` ใน `insert_project`; `_import_file` อ่านวันที่ก่อนสร้าง; `reread_after_window` (ใหม่) |
+| `src/uat_tracker/services/migrate_multi.py` | `insert_project` (บรรทัด ~190) ใส่ `window_start` / `window_end` = `base.window_start` / `base.window_end` |
+| `src/uat_tracker/services/edits.py` | `OutsideWindowEditError(OutsideWindow, EditError)`; บรรทัด 95-98 ใช้ `check_in_window` |
+| `src/uat_tracker/services/items.py` | `_in_window` ใช้ `check_in_window(..., OutsideWindowEditError)` |
+| `src/uat_tracker/services/resolve.py` | `OutsideWindowResolveError(OutsideWindow, ResolveError)`; บรรทัด 67-69 ใช้ `check_in_window`; จุด re-wrap `EditError -> ResolveError` (บรรทัด ~148, ~157) คงข้อมูล window |
+| `src/uat_tracker/ui/i18n.py` | `proj.window_out` (ใหม่), `proj.window_note` (แก้), `proj.window_rereading` (ใหม่) |
+| `src/uat_tracker/ui/dialogs.py` | `error_text(exc) -> str` (ใหม่); 4 จุด `except (EditError, PermissionDenied)` ใช้ `error(self, error_text(exc))` |
+| `src/uat_tracker/ui/screens/conflicts.py` (2 จุด), `defects.py` (1), `history.py` (1) | `error(self, error_text(exc))` แทน `str(exc)` |
+| `src/uat_tracker/ui/screens/settings.py` | `_save` จำว่า window เปลี่ยน -> `_reread_after_window()` (ใหม่) |
+| `config.full.example.toml` | คอมเมนต์ใต้ `[rules]` (ค่า active คงเดิม, ASCII) |
+| `README.md` | แถว "Date window" (บรรทัด 55) |
+| `tests/test_date_window.py` (ใหม่, qa-tester) | AC-W1..W23 |
+| ไม่แตะ | `config.py` (default คงเดิม AC-K5 / AC-W13), `parsing/dates.py`, `services/normalize.py`, `services/importer.py`, `services/sync.py`, `services/review_suggest.py`, schema / migration SQL, `config.example.toml`, `config.demo.toml` |
+
+## Interface สำคัญ
+
+### `services/date_window.py` (ใหม่)
+```python
+from __future__ import annotations
+import calendar, logging
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+
+from ..config import Config
+from ..parsing.dates import DateWindow, fmt
+from ..storage.app_db import AppDb
+
+SANITY = DateWindow(date(2000, 1, 1), date(2099, 12, 31))   # ใช้ตอนอ่านวันที่เพื่อคำนวณ window เท่านั้น
+MIN_DATES = 10
+CREATE_MONTHS_BEFORE = 6
+CREATE_MONTHS_AFTER = 18
+DATA_MARGIN_MONTHS = 3
+P_LOW, P_HIGH = 5, 95                                        # percent (จำนวนเต็ม — ห้ามใช้ float, ดูด้านล่าง)
+SYSTEM_EDITOR = "system"
+
+def month_start(d: date, months: int = 0) -> date: ...       # วันที่ 1 ของเดือน (d + months เดือน)
+def month_end(d: date, months: int = 0) -> date: ...         # วันสุดท้ายของเดือน (d + months เดือน) ด้วย calendar.monthrange
+    # เลื่อนเดือนด้วย index = d.year * 12 + (d.month - 1) + months -> divmod(index, 12)
+
+def window_for_create(today: date) -> tuple[date, date]: ...
+    # (month_start(today, -6), month_end(today, +18))  AC-W1: 2026-12-09 -> 2026-06-01..2028-06-30;
+    # AC-W2: 2027-08-31 -> 2027-02-01..2029-02-28
+
+def window_from_dates(dates: Sequence[date], today: date) -> tuple[date, date]: ...
+    # len(dates) < MIN_DATES -> window_for_create(today)   (รวม 0 ค่า = Create; Create ส่ง dates=() มาทางนี้)
+    # s = sorted(dates); n = len(s); nearest-rank: rank(p) = (p * n + 99) // 100  (= ceil(p/100 * n) แบบ integer
+    #   — float 0.05 * 60 = 3.0000000000000004 จะ ceil ผิดเป็น 4)
+    # p5 = s[rank(P_LOW) - 1]; p95 = s[rank(P_HIGH) - 1]
+    # -> (month_start(p5, -3), month_end(p95, +3))
+    # AC-W4: 21 ค่า (20 ปกติ + 29/09/2028; 1/4/1900 ไม่นับเพราะนอก SANITY) -> rank 2 / rank 20 -> 2026-05-01..2027-06-30
+
+def dates_in_workbook(path: Path, header_overrides: dict | None = None) -> list[date]: ...
+    # read-only บน copy: TemporaryDirectory(ignore_cleanup_errors=True) + copy_shared(path, copy)
+    # defs = [with_overrides(sd, header_overrides or {}) for sd in SHEETS.values()]
+    # data = read_sheets(copy, defs); items = NORMALIZERS[name](data[name].rows, SANITY)
+    # เก็บ date.fromisoformat(v) จาก it.fields[k] (ถ้าไม่ว่าง) และทุกค่าใน it.fields[k + HISTORY_SUFFIX]
+    # สำหรับ k in DATE_FIELDS ที่มีใน it.fields  — นับทั้งค่าปัจจุบันและประวัติ (token ที่ชัดเจนทุกตัว ตาม W-2)
+    # exception ส่งต่อ (caller ตัดสินใจ)
+
+def backfill_windows(appdb: AppDb, base: Config, now: str) -> list[str]: ...
+    # W-3. คืน id ที่เติม. ตรวจก่อนด้วย SELECT (ไม่มี NULL -> return [] ไม่เปิด write transaction)
+    # with appdb.transaction(): อ่านซ้ำ projects(include_archived=True) ที่ window_start หรือ window_end เป็น NULL/""
+    #   ws = p["window_start"] or base.window_start.isoformat(); we = p["window_end"] or base.window_end.isoformat()
+    #   (เติมเฉพาะคอลัมน์ที่ว่าง = ค่าที่ project_config ใช้อยู่จริง)
+    #   appdb.update_project(id, window_start=ws, window_end=we)
+    #   appdb.log_event(ts=now, project_id=id, editor=SYSTEM_EDITOR, action="window", detail=f"{ws} .. {we} (migrated)")
+    # idempotent: รอบสองไม่มีแถว NULL -> ไม่มี event (AC-W11); โปรเจกต์ที่ตั้งแล้วไม่ถูกแตะ (AC-W9 C)
+
+class OutsideWindow(Exception):
+    """Mixin: a date outside the project's window. UI text: t('proj.window_out', ...)."""
+    field: str; value: str; start: date; end: date        # value = ISO date ที่ผู้ใช้ใส่
+    def __init__(self, field: str, value: str, start: date, end: date) -> None:
+        super().__init__(window_message(field, value, start, end))
+        self.field, self.value, self.start, self.end = field, value, start, end
+
+def window_message(field: str, value: str, start: date, end: date) -> str: ...
+    # EN สำหรับ CLI / log (ไม่ผ่าน i18n): f"{field}: {fmt(value)} is outside this project's date window "
+    # f"({fmt(start)} - {fmt(end)}). An Admin, PMO or User BU/PM can change the window in Settings > Project."
+    # มี "window" (test เดิม match="window"), มี "Settings", ไม่มี "config.toml"
+
+def check_in_window(cfg: Config, field: str, iso: str | None, exc_cls: type[OutsideWindow]) -> None: ...
+    # iso ว่าง -> ผ่าน; cfg.window_start.isoformat() <= iso <= cfg.window_end.isoformat() -> ผ่าน; ไม่งั้น raise exc_cls(field, iso, cfg.window_start, cfg.window_end)
+```
+`date_window.py` import `excel.reader`, `excel.sheets`, `services.normalize`, `domain.models` แบบ lazy ใน `dates_in_workbook` (กัน import วนกับ `projects.py` / `edits.py`)
+
+### `services/projects.py`
+```python
+def open_app_db(base: Config) -> AppDb:
+    appdb = AppDb(base.root_dir / "app.db")
+    try:
+        backfill_windows(appdb, base, now_iso())
+    except Exception:                    # sqlite busy ฯลฯ: ไม่ขวางการเปิดแอป; project_config ยัง fallback = base (ค่าเท่าเดิม)
+        log.warning("Could not set the date window of older projects", exc_info=True)
+    return appdb
+
+def _new_project(base, appdb, person, name, excel_path, action, detail, dates: Sequence[date] = ()) -> dict:
+    ts = now_iso()
+    ws, we = window_from_dates(dates, date.fromisoformat(ts[:10]))     # "วันที่สร้าง / นำเข้า" = ts เดียวกับ created_at
+    # insert_project({... เดิม ..., "window_start": ws.isoformat(), "window_end": we.isoformat()}) ใน transaction เดิม
+    # ไม่มี event "window" เพิ่ม (event "created" / "imported" และ detail เดิมไม่เปลี่ยน — test เดิมที่ตรวจรายการ event ผ่าน)
+
+# create_project: _new_project(..., dates=())   -> สูตร Create
+# _import_file (ทั้ง import_project และ import_project_link): หลัง validate / ตรวจชื่อซ้ำ / name ผ่านแล้ว
+#     dates = _workbook_dates(base, path)
+#     _new_project(..., dates=dates)
+
+def _workbook_dates(base: Config, path: Path) -> list[date]:
+    """dates_in_workbook(path, base.header_overrides); error ใด ๆ -> log.warning แล้วคืน [] (= สูตร Create)
+    ไม่ทำให้ import fail: ไฟล์ผ่าน validate แล้ว และการ import ครั้งแรกจะรายงานปัญหาของไฟล์เองตามเดิม"""
+
+def reread_after_window(cfg: Config, repo, editor: str) -> ImportResult | None:
+    """W-6: read the project's Excel file again with cfg's (new) window, even if the file did not change.
+    None = nothing read: no file set / file missing / reading paused (Clear project data)."""
+    # if cfg.excel_path is None or not Path(cfg.excel_path).exists() or repo.get_setting(S_PAUSED): return None
+    # return run_import(cfg, repo, editor=editor)        # channel import, force=False
+    # caller ถือ sync lock เอง (UI: sync_locked(cfg))
+```
+
+### `services/edits.py`, `items.py`, `resolve.py`
+```python
+# edits.py
+class OutsideWindowEditError(OutsideWindow, EditError):
+    pass
+# บรรทัด 95-98:  for f, v in new.items(): if f in DATE_FIELDS: check_in_window(cfg, f, v, OutsideWindowEditError)
+
+# items.py
+def _in_window(cfg, f, v):
+    if f in DATE_FIELDS:
+        check_in_window(cfg, f, v, OutsideWindowEditError)
+
+# resolve.py
+class OutsideWindowResolveError(OutsideWindow, ResolveError):
+    pass
+# บรรทัด 67-69: check_in_window(cfg, base, iso, OutsideWindowResolveError)   (field = base field ของ review)
+# จุด re-wrap `except EditError as exc: raise ResolveError(str(exc))` (resolve_conflict ~148, ~157):
+#     if isinstance(exc, OutsideWindow): raise OutsideWindowResolveError(exc.field, exc.value, exc.start, exc.end) from exc
+#     raise ResolveError(str(exc))
+```
+MRO: `OutsideWindow` และ `EditError` / `ResolveError` ต่างเป็น `Exception` ตรง ๆ -> `class X(OutsideWindow, EditError)` ใช้ได้; `__init__` ของ mixin เรียก `super().__init__(msg)` ครั้งเดียว
+
+### UI
+```python
+# ui/dialogs.py
+def error_text(exc: BaseException) -> str:
+    """Translated text for errors that carry data (window); anything else: str(exc) as before."""
+    from ..services.date_window import OutsideWindow
+    if isinstance(exc, OutsideWindow):
+        from .screens.conflicts import field_label           # lazy: กัน import วน dialogs <-> screens
+        return t("proj.window_out", field=field_label(exc.field), date=fmt(exc.value),
+                 start=fmt(exc.start), end=fmt(exc.end))
+    return str(exc)
+```
+จุดที่เปลี่ยน `error(self, str(exc))` -> `error(self, error_text(exc))`: `ui/dialogs.py:282, 328, 360, 417`, `ui/screens/conflicts.py:197, 260`, `ui/screens/defects.py:199`, `ui/screens/history.py:138` (ข้อความ error อื่นเหมือนเดิมทุกตัวอักษร เพราะคืน `str(exc)`)
+
+```python
+# ui/screens/settings.py  _save (ส่วนที่เปลี่ยน)
+window_changed = False
+if (ws, we) != (cfg.window_start, cfg.window_end):
+    projects.set_window(...); self.ctx.base_cfg = projects.project_config(...)    # เดิม
+    window_changed = True
+save_settings(...); ... (เดิม)
+self.api_key.clear()
+self.ctx.reload_cfg()
+if window_changed:
+    return self._reread_after_window()            # info("set.saved") + refresh_all ย้ายไปทำหลังอ่านเสร็จ
+info(self, t("set.saved")); self.ctx.refresh_all()  # เดิม (ไม่เปลี่ยน window -> ไม่มี import / restart: AC-W20, AC-12)
+
+def _reread_after_window(self):
+    app, cfg, editor = self.ctx.app, self.ctx.cfg, self.ctx.editor
+    app.restart_sync()                            # SyncThread ใหม่ใช้ cfg ที่มี window ใหม่ (ปิดช่อง cfg เก่าของ B2)
+    def job():
+        with project_repo(cfg) as repo, sync_locked(cfg):
+            return projects.reread_after_window(cfg, repo, editor)
+    def done(_res):  info(self, t("set.saved")); self.ctx.refresh_all()
+    def failed(exc): error(self, friendly(exc)); self.ctx.refresh_all()   # window บันทึกแล้ว; อ่านใหม่ได้ด้วย Import from Excel
+    return run_in_worker(self, t("proj.window_rereading"), job, done, failed, name="window-reread")
+```
+
+### i18n (W-8) — `ui/i18n.py`
+| key | EN | TH |
+|---|---|---|
+| `proj.window_out` (ใหม่) | `{field}: {date} is outside this project's date window ({start} - {end}). An Admin, PMO or User BU/PM can change the window in Settings > Project.` | `{field}: {date} อยู่นอกช่วงวันที่ของโปรเจกต์นี้ ({start} - {end}) ให้ Admin, PMO หรือ User BU/PM แก้ช่วงวันที่ได้ที่ Settings > โปรเจกต์` |
+| `proj.window_note` (แก้) | `Set automatically when the project was created or imported. Dates outside this window go to the PMO review queue; widen it if the project runs longer.` | `ตั้งให้อัตโนมัติตอนสร้างหรือนำเข้าโปรเจกต์ วันที่นอกช่วงนี้จะถูกส่งเข้าคิวตรวจของ PMO ถ้าโปรเจกต์ยาวกว่านี้ให้ขยายช่วง` |
+| `proj.window_rereading` (ใหม่) | `Reading the Excel file again with the new date window…` | `กำลังอ่านไฟล์ Excel ใหม่ด้วยช่วงวันที่ใหม่…` |
+
+placeholder ตรงกันทั้งสองภาษา (`{field}`, `{date}`, `{start}`, `{end}`); `settings.py:195` ใช้ `label(t("proj.window_note"), "muted", wrap_text=True)` (ข้อความยาวขึ้น)
+
+### เอกสาร (W-7)
+`config.full.example.toml` แทนบรรทัด 17 (คอมเมนต์เดียวใต้ `[rules]`) ด้วย (ASCII, ค่า 2 บรรทัดถัดไปคงเดิม):
+```toml
+# Each project has its own date window, set in the app (Settings > Project) when the project is created
+# or imported. These two values are only used once, for older projects that have no window yet, and when
+# the app runs without projects (single-file mode). Dates outside the window go to the PMO review queue.
+```
+`README.md:55`:
+`| Date window | Each project has its own date window: set automatically when the project is created or imported, and changed in Settings > Project (Admin, PMO or User BU/PM). A date outside it goes to review. This catches `29/09/2027`, `1/4/1900` and dates that Excel already swapped. |`
+
+## Data model / schema
+ไม่เปลี่ยน schema (คอลัมน์ `project.window_start` / `window_end` เดิมจาก `001_app.sql`) ไม่มี migration SQL ใหม่
+- หลังงานนี้ทุกแถว `project` มี window (สร้างใหม่: ตอน insert; เดิม: backfill ครั้งแรกที่เปิด `app.db`) — `project_config` ยัง fallback เป็น `base` เมื่อว่าง (เผื่อ backfill ล้ม) และค่าใน `app.db` ชนะเสมอ (AC-W12 ไม่ต้องแก้โค้ด)
+- `project_event` ใหม่: action `"window"`, editor `"system"`, detail `"<start> .. <end> (migrated)"` เฉพาะโปรเจกต์ที่ถูก backfill
+- `Config` / `load_config` ไม่เปลี่ยน (AC-W13)
+
+## แนวทาง test (qa-tester)
+- ไฟล์ใหม่ `tests/test_date_window.py`; ข้อมูลสมมติ (`App-A`, `Tester One`, `pmo@example.com`, `<Company>`, `Contoso`); `tmp_path` ทุกอย่าง
+- "วันนี้": `monkeypatch.setattr("uat_tracker.services.projects.now_iso", lambda: "2026-12-09T10:00:00+07:00")` (วันที่สร้าง / นำเข้ามาจาก ts นี้)
+- workbook ของ AC-W3 / W4 / W5 / W7: `conftest.build_workbook(path, uat=[...], tp=[...], defects=[...])` ใส่วันที่ใน `uat_row(..., start=..., finish=...)` และ TP / Defect (นับจำนวนวันที่ให้ตรงตามที่ AC กำหนด รวมทุกชีต) ห้ามใช้ `UAT_ROWS` / `TP_ROWS` / `DEF_ROWS` default (มีวันที่ปน)
+- AC-W6: fake `SyncedLibrary` / monkeypatch `sharepoint_link.synced_libraries` แบบ `tests/test_excel_link.py`
+- AC-W8: ต่อยอด test migrate ใน `tests/test_projects.py:~303` (ข้อมูล single-file ใน `tmp_path`, `base` ที่ window `2026-08-01..2027-12-31`)
+- AC-W9..W11: `AppDb(path)` ใส่แถวด้วย `insert_project` (ไม่มี window) + 1 แถวที่ตั้งแล้ว + 1 แถว archived แล้วเรียก `projects.open_app_db(base)` สองครั้ง; AC-W10 ด้วย `load_config` ของไฟล์ toml ที่มี `[rules]`
+- AC-W14 / W15: `edit_item`, `add_task` / `add_application` / `add_defect`, `resolve_review` (review `out_of_window` จาก import ของ cfg fixture) -> `pytest.raises(EditError)` / `ResolveError`, `isinstance(exc, OutsideWindow)`, ตรวจ `exc.field/value/start/end`, `"Settings" in str(exc)`, `"config.toml" not in str(exc)` และค่าใน DB ไม่เปลี่ยน
+- AC-W16 / W17: `set_lang("th")` / `("en")` + `error_text(exc)` (หรือ `t("proj.window_out", ...)`) ตรวจ `01-Aug-2026`, `31-Mar-2027`, `Settings > Project` (EN); วน key 3 ตัว ตรวจไม่ว่าง + `string.Formatter().parse` placeholder เท่ากัน
+- AC-W18 / W19 service: import ด้วย window เดิม -> `projects.set_window` -> `cfg = apply_overrides(project_config(...), repo)` -> `reread_after_window(cfg, repo, "PMO <pmo@example.com>")` ไม่แก้ไฟล์ (ตรวจ sha ไฟล์เท่าเดิม) -> ค่า field + `repo.open_reviews()`; UI: Settings `_save` ด้วย fake app (`restart_sync` spy) + `wait_for_workers()` แบบ test UI เดิม
+- AC-W20: spy `projects.reread_after_window` / `run_import` / `SyncService.pull` และ `restart_sync` -> ไม่ถูกเรียกเมื่อ window เท่าเดิม
+- AC-W23: อ่านทุกไฟล์ `src/uat_tracker/services/*.py` ไม่มี `change the window in config.toml`
+
+## ความเสี่ยงและผลกระทบ
+1. **(ต้องอนุมัติก่อน T67) test เดิมที่จะ fail เพราะ AC-W21:** `tests/test_short_config.py::test_old_long_embedded_matches_full_reference` เทียบ `OLD_LONG` (string ฝังใน test, บรรทัด 51 คือคอมเมนต์ `[rules]` เดิม) กับ `config.full.example.toml` ตั้งแต่บรรทัด 3 ทุกตัวอักษร — แก้คอมเมนต์ตาม W-7 แล้ว test นี้ fail แน่นอน **ข้อเสนอ:** qa-tester แก้เฉพาะบรรทัดคอมเมนต์ `[rules]` ใน `OLD_LONG` ให้ตรงไฟล์ใหม่ (test ยังคุมว่าส่วนอื่นเท่าเดิม และ `test_ac_k6_full_reference_equals_defaults` ยังผ่านเพราะค่า active ไม่เปลี่ยน) — AC-W24 บอกให้รายงานก่อนแก้ test เดิม
+2. **test เดิมที่สร้าง / นำเข้าโปรเจกต์ผ่าน service จะได้ window ใหม่** (เดิม `NULL` -> ใช้ `WINDOW` ของ conftest): create = อิงวันที่จริงของเครื่อง (วันนี้ -> 2026-06-01..2028-06-30) ทำให้วันที่ใน fixture เช่น `29/09/2027` อยู่ "ใน" window ของโปรเจกต์ที่ create; import = คำนวณจากวันที่ใน fixture (`UAT_ROWS` ฯลฯ ส่วนใหญ่ Sep-Nov 2026 -> ประมาณ 2026-06..2027-02) — test เดิมใน `test_projects.py`, `test_excel_link.py`, `test_ui_relink_link.py`, `test_status_dropdown.py`, `test_t15_template_docs.py`, `test_link_other_org.py` ที่ตรวจจำนวน review / ค่าวันที่หลัง create / import อาจเปลี่ยน grep เบื้องต้นไม่พบ test ที่ตรวจ `out_of_window` ในเส้นทางโปรเจกต์ (`out_of_window` มีเฉพาะ `test_import.py` / `test_sync.py` ที่ใช้ `cfg` fixture ตรง ๆ ไม่ผ่าน `project_config`) แต่ต้องรันจริงใน T68 ถ้า fail ให้รายงานหัวหน้าก่อนแก้
+3. **B2 (AC-8..AC-12) ของ section "Sync bug fixes"** ไม่พบ test ชื่อ / คำอธิบาย B2 / `set_window` ใน `tests/` และโค้ดปัจจุบัน SyncThread ถือ cfg ตอนเปิดโปรเจกต์ (window ไม่อัปเดตหลังเปลี่ยนใน Settings) — งานนี้แก้เฉพาะเส้นทาง Settings (restart sync เมื่อ window เปลี่ยน) หัวหน้าควรยืนยันว่า test AC-8..AC-12 ที่ AC-W24 อ้างถึงมีอยู่จริงหรือไม่ (ถ้าไม่มี AC-W24 ส่วนนั้นตรวจได้แค่ "test ที่มีอยู่ผ่าน")
+4. **SyncBusy ระหว่างอ่านใหม่** (sync กำลังเขียน Excel / ซ่อม dropdown ถือ lock) -> window บันทึกแล้วแต่ยังไม่อ่านใหม่ แสดง `sync.busy_retry` เดิม; ผู้ใช้กด "Import from Excel" (UAT Plan) ได้ หรือรอไฟล์เปลี่ยน — ไม่ retry อัตโนมัติ (นอก spec)
+5. **โปรเจกต์ที่ paused (Clear project data) / ไฟล์หาย / ยังไม่มีไฟล์** -> ไม่อ่านใหม่ (`reread_after_window` คืน `None`) window ใหม่มีผลตอน Import from Excel / Relink ครั้งถัดไป
+6. **audit ของค่าที่กลับมา** เป็น channel `import`, reason "Excel import", editor = ผู้บันทึก Settings (ไม่ใช่ "Edited in Excel") — ตั้งใจ (ดูเหตุผลด้านบน); sync log ไม่มีบรรทัด `pull` สำหรับการอ่านนี้ (เหมือนปุ่ม Import from Excel ใน banner)
+7. **backfill ทุกครั้งที่เปิด `app.db`** ปกติเป็น SELECT อย่างเดียว เขียนเฉพาะเมื่อมีแถวว่าง; `BEGIN IMMEDIATE` รอ lock ได้ถึง busy timeout — ล้มเหลว -> log warning และทำงานต่อด้วย fallback เดิม (พฤติกรรมเท่าเดิม) แล้วลองใหม่รอบถัดไป; หลายเครื่อง (app.db แยกกัน) backfill แยกด้วย config ของเครื่องนั้น (ตาม spec)
+8. **Import อ่านไฟล์เพิ่มอีกรอบ** (copy + `read_sheets` + normalizer) ไฟล์ใหญ่ / OneDrive ช้าจะใช้เวลาเพิ่มในขั้น import โปรเจกต์ (UI รันใน worker อยู่แล้ว) อ่านล้ม -> ใช้สูตร Create + warning ใน log (ไม่ขวาง import); ไม่แตะไฟล์จริง
+9. **นับทั้งค่าปัจจุบันและประวัติ** (เช่น `10/10/2026 => 15/10/2026`) ตาม W-2 "token ที่ได้ค่าวันที่ชัดเจน" — ไฟล์ที่เลื่อนวันหลายรอบจะมีน้ำหนักของประวัติด้วย (P5 / P95 กันค่าโดดอยู่แล้ว)
+10. **แถวที่ window ว่างแค่คอลัมน์เดียว** (แก้ DB ด้วยมือเท่านั้น) backfill เติมเฉพาะคอลัมน์ที่ว่างด้วยค่า `base` = ค่าที่ใช้อยู่จริง ถ้าผลได้ start > end จะคงไว้ตามจริง (เหมือนพฤติกรรมเดิม) — ไม่ใส่ logic แก้เพิ่ม
+11. **`proj.window_note` ยาวขึ้น** ต้องเปิด `wrap_text` ใน Settings ไม่เปลี่ยนหน้าตาอื่น
+
+---
+
+# 2026-12-09 — Database Connector จากหน้า Test Progress (design draft)
+
+อ้างอิง: `docs/spec.md` section Discovery / clarification 2026-12-09, โดยเฉพาะ AC-I13..I25 และ draft workflow ล่าสุด
+
+> **สถานะ: ร่างเพื่อออกแบบเท่านั้น** ผู้ใช้อนุมัติแนวทาง draft เพื่อให้ทำ design ต่อ ไม่ใช่อนุมัติ implementation. รุ่น/executable, interface, mapping, export format และ security ยังไม่ยืนยัน; ห้ามเริ่ม implementation จน T71 ปิด capability gate และมีการอนุมัติ implementation แยก
+
+## ภาพรวมแนวทาง
+1. จุดเริ่มที่ออกแบบคือหน้า `Test Progress`: เลือก application row หนึ่งรายการ แล้วกด toolbar action เพื่อเปิด Database Connector. ใช้ selection model เดิม (`SelectRows`, `SingleSelection`, app ID ใน `Qt.UserRole`) และปิด action เมื่อไม่มีแถวที่เลือก. การส่ง selected app context ไป Connector จะทำได้เฉพาะเมื่อ T71 พิสูจน์ช่องทางที่รองรับ; ห้ามอ้างว่ารองรับจากตัว UI ฝั่ง Planning Progress.
+2. เป้าหมาย UX คือ preselect `SQL Script Group` และ Script ที่เจ้าของระบบยืนยัน โดยผู้ใช้ตรวจรายละเอียดและกด Run เองใน Connector ทุกครั้ง. `SQL Script` เป็น placeholder เท่านั้น ไม่ใช่ชื่อจริง. Planning Progress ไม่รัน SQL, ไม่กด Run แทนผู้ใช้ และไม่ใช้ brittle UI automation.
+3. Connector เป็นผู้รัน SQL และเป็นผู้สร้าง/ส่งออกผล. ข้อเสนอผลกลับยังเป็น draft: ผู้ใช้เลือกไฟล์ที่ export จาก Connector, Planning Progress ตรวจรูปแบบ/เนื้อหาและแสดง preview, แล้วรอผู้ใช้ยืนยันก่อนเปลี่ยนข้อมูล. Format, fields, mapping, export location และหลักฐานสำเร็จต้องยืนยันก่อนออกแบบ importer จริง.
+4. การเปลี่ยนข้อมูลหลังยืนยันต้องผ่าน business/service layer ที่มี validation, role checks, audit และ write-back queue (เช่นประเมินการใช้ `services.edits.edit_item` หลังทราบ mapping); ห้ามเขียน `tracker.db` โดยตรงจาก Connector หรือ importer. ห้ามเก็บ DB credentials ใน Planning Progress.
+5. ไม่สร้าง schema, config key, connector API, CLI arguments, deep link หรือ protocol ในร่างนี้. จะเลือกที่อยู่ config/mapping และวิธี launch หลังตรวจของจริงและ security policy เท่านั้น.
+
+## Discovery gate และ fallback
+T71 เป็นงานแรกและเป็น gate บังคับ: ขอ executable/version และเอกสารจากเจ้าของ Connector/IT; ตรวจ launch, การเปิด Group/Script แบบ preselected, การคงให้ผู้ใช้กด Run เอง, selected-app context (ถ้าจำเป็น) และ export/output ด้วย proof ที่ทำซ้ำได้และไม่ใช้ production data/credential จริงในเอกสาร. บันทึกหลักฐาน, ผู้ยืนยัน, เงื่อนไขและผลของการทดสอบ.
+
+- ถ้า preselection ใช้ไม่ได้ แต่การเปิด Connector แบบปกติและ export รองรับด้วยวิธีที่เจ้าของระบบยืนยัน: เสนอ fallback ให้เปิด Connector ปกติ แล้วผู้ใช้เลือก Group/Script และกด Run เอง; ขอ decision ใหม่ก่อนย้ายจาก preference B ไป fallback A.
+- ถ้าไม่มี supported launch หรือ output/export ที่ปลอดภัยและตรวจสอบได้: หยุดงาน implementation และกลับไปขอ decision ใหม่. ห้ามชดเชยด้วยการจำลองคลิก/พิมพ์, อ่านหน้าจอ, หรือ protocol ที่ไม่ได้รับรอง.
+- ต่อให้ T71 ผ่าน ก็ยังต้องได้รับอนุมัติ scope/architecture และ security design ก่อน implementation; capability proof ไม่เท่ากับอนุมัติพัฒนา.
+
+## ไฟล์/module ที่คาดว่าจะเกี่ยวข้อง (มีเงื่อนไข)
+
+| พื้นที่ | หน้าที่เมื่อผ่าน gate |
+|---|---|
+| `src/uat_tracker/ui/screens/test_progress.py` | toolbar action, enabled state ตาม selected application, ส่ง context ที่ยืนยันแล้ว และเปิด flow ตาม supported launcher |
+| module/service สำหรับ connector และ mapping (ตำแหน่งยังไม่กำหนด) | ห่อเฉพาะ invocation/output contract ที่พิสูจน์แล้ว; configuration เก็บเฉพาะ mapping ที่เจ้าของยืนยัน ไม่เก็บ credential |
+| import service ใหม่หรือ service เดิมที่เหมาะสม (ยังไม่เลือก) | รับ export ที่ตรวจรูปแบบแล้ว, สร้าง preview/validation result, และส่งค่าที่ผู้ใช้ยืนยันผ่าน business service; ไม่ถือ schema หรือ field mapping ล่วงหน้า |
+| `src/uat_tracker/ui/i18n.py` และ UI dialog/screen ที่เกี่ยวข้อง | ข้อความ action, preview, confirm, cancel และ error ตาม UX ที่ตกลง |
+| `tests/` | unit tests ของ mapping/validation/launch boundary และ Qt interaction ด้วย fake launcher/export; ไม่ต่อ DB จริงของ Connector |
+| `README.md` และ `packaging/` (เมื่อจำเป็น) | วิธีตั้งค่าที่อนุมัติ และรวม executable/config resource เฉพาะเมื่อ deployment model ที่เจ้าของระบบยืนยันต้องใช้ |
+
+## Interface / data contract
+- **ยังไม่กำหนด interface ของ Connector** จน T71 ระบุ executable/version และช่องทางที่ผู้ผลิต/เจ้าของระบบรองรับ. ห้าม developer สร้าง flags, URL, protocol, import format หรือ output schema เอง.
+- UI contract ที่ยืนยันใน draft: action ทำงานกับ selected application เดียว, disabled เมื่อไม่มี selection; การกด action เปิด Connector/flow เท่านั้น ไม่เริ่ม Run.
+- ผลลัพธ์ contract: ยังไม่ทราบ. เมื่อได้ตัวอย่าง export ที่อนุมัติแล้วจึงกำหนด parser, required fields, identity key, duplicate/conflict rules, validation errors และ mapping; preview ต้องระบุสิ่งที่จะเปลี่ยน และ cancel/ปิด preview ต้องไม่เปลี่ยนข้อมูล.
+- การยืนยัน import ต้องเรียก service ที่ตรวจสิทธิ์และกฎข้อมูล พร้อม audit และ pending write-back ตาม domain. หาก `edit_item` ไม่รองรับ semantics แบบ batch/mapping ที่อนุมัติ ให้เสนอ service layer ใหม่และทดสอบก่อนใช้; ห้ามข้าม domain ไปเรียก repository เพื่อแก้ tracker rows.
+
+## Data model / schema
+ไม่อนุมัติการเปลี่ยน schema ใน design นี้. ยังไม่มี mapping หรือ output schema ที่ยืนยัน. จะไม่เพิ่มตาราง/field จนเจ้าของข้อมูลและผู้ใช้ยืนยันข้อมูลเข้า/ออก, source-of-truth, key, duplicates/conflicts และ retention. DB credentials ไม่เป็นส่วนหนึ่งของ config หรือ storage ใน Planning Progress.
+
+## ความเสี่ยงและผลกระทบ
+- **Capability เป็น blocker จริง:** การมี Connector ติดตั้งไม่ได้พิสูจน์ว่าเปิดจากภายนอก, preselect Group/Script หรือ export ได้; proof ต้องระบุรุ่นและวิธีที่ทดสอบ.
+- **Context/selection mismatch:** ยังไม่รู้ว่า Script ต้องรับ application identity หรือ query scope อย่างไร. ห้ามเปิด Connector สำหรับแถวที่ไม่ตรงกับ selection หรือแสดงผลสำเร็จโดยอนุมานจาก process launch.
+- **ข้อมูลผิด/ซ้ำ/อ่อนไหว:** ยังไม่มี output fields, matching key, source-of-truth หรือ access policy. จึงยังทำ mapping/import จริงไม่ได้.
+- **ผลลัพธ์ไม่เท่ากับ run status:** ถ้า Connector ไม่มี callback/receipt ที่รองรับ Planning Progress จะยืนยันได้เพียงว่าผู้ใช้เลือกไฟล์ export ไม่ใช่ว่า query สำเร็จ; UI/wording ต้องไม่อ้าง success เกินหลักฐาน.
+- **Fallback เปลี่ยน UX:** เปิด Connector ปกติให้ผู้ใช้เลือกเองยังต้องได้ decision ใหม่ และต้องคง manual Run; หากไม่มี supported launch/export ให้หยุดและขอคำตัดสิน.
+- **ขอบเขตความปลอดภัย:** ห้าม direct-write `tracker.db`, ห้ามเก็บ DB credential ใน Planning Progress และห้าม UI automation; ใช้ Connector identity/credential ตาม policy ที่เจ้าของระบบ/IT อนุมัติเท่านั้น.
+- **Build/deployment:** ยังไม่ทราบว่า executable เป็น dependency ที่ติดตั้งแยกหรือ package ร่วม จึงยังระบุการ bundle, path หรือ installer behavior ไม่ได้.
+
+## Addendum — 2026-12-09 — ผล Discovery T71
+
+การตรวจ README ของ Database Connector พบ workflow เปิดด้วย `python database_connect_gui.py`; การใช้ `Run Group` และ export Excel/CSV เป็น GUI actions; README ระบุว่ามีหน้าต่างเดียวและการเปิดซ้ำยกหน้าต่างเดิม. Targeted source search ไม่พบ `sys.argv`, `argparse`, command dispatcher ใต้ `__main__` หรือ supported external preselection API. ยังไม่พบ automated result contract แม้ GUI export จะมีอยู่. ไม่ได้ตรวจหรือพิมพ์ runtime SQL/profile secrets.
+
+ข้อสรุปจำกัดเฉพาะ README และ source/repository version ที่ตรวจ: ยังไม่พบ supported preselection/launch contract; ไม่ใช่หลักฐานว่าวิธีภายนอกอื่นเป็นไปไม่ได้ในทุกเวอร์ชัน. ยังไม่มีผล output format, target data/field mapping หรือ return behavior ที่ตกลงกัน จึงยังออกแบบ interface/import contract ไม่ได้.
+
+- **ทางเลือก B:** ขอ user decision และ owner approval สำหรับ scope/design แยกใน Database Connector repo เพื่อเพิ่ม official inter-process launch contract ที่ยกหน้าต่างเดิมขึ้นและเลือก Group/Script ที่ map แล้วให้ผู้ใช้ตรวจและกด Run เอง.
+- **Manual fallback:** เปิด Connector ตามปกติ; ผู้ใช้เลือก Group/Script, กด Run และ export CSV/XLSX ผ่าน GUI; Planning Progress นำไฟล์เข้าเพื่อ validate/preview ก่อนผู้ใช้ยืนยัน import. ทางนี้ยังต้องกำหนดรูปแบบไฟล์, fields/mapping, ที่อยู่ไฟล์ และพฤติกรรมส่งผลกลับ.
+
+T71 จึงเป็น `[!]` blocked pending user decision และ owner approval; T72-T77 ยังคง blocked. ยังไม่มี implementation approval. ห้ามใช้ UI automation, เขียน `tracker.db` โดยตรง หรือเก็บ credentials ใน Planning Progress.

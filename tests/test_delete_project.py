@@ -54,6 +54,15 @@ def _make_v1(path: Path) -> list[dict]:
     return rows
 
 
+def _latest_app_migration() -> int:
+    """Highest migration number in migrations_app (003/004 came later, f131255; spec AC-41)."""
+    files = resources.files("uat_tracker.storage").joinpath("migrations_app").iterdir()
+    return max(int(f.name.split("_", 1)[0]) for f in files if f.name.endswith(".sql"))
+
+
+LATEST = _latest_app_migration()
+
+
 def _version(db: AppDb) -> int:
     return db.conn.execute("PRAGMA user_version").fetchone()[0]
 
@@ -85,11 +94,12 @@ def test_ac16_v1_db_migrates_to_v2_with_data_intact(tmp_path):
     rows = _make_v1(path)
     db = AppDb(path)
     try:
-        assert _version(db) == 2
+        assert _version(db) == LATEST
         got = {p["id"]: p for p in db.projects(include_archived=True)}
         assert set(got) == {"p001", "p002", "p003"}
         for r in rows:
-            assert got[r["id"]] == r
+            assert {k: got[r["id"]][k] for k in r} == r          # every v1 column intact
+            assert all(got[r["id"]][k] is None for k in set(got[r["id"]]) - set(r))  # later columns NULL
         assert [e["action"] for e in db.events("p001")] == ["created"]
         assert [e["action"] for e in db.events("p002")] == ["archived"]
         assert db.get_setting("settings.pmo_email") == "pmo@example.com"
@@ -101,7 +111,7 @@ def test_ac16_v1_db_migrates_to_v2_with_data_intact(tmp_path):
 
 
 def test_ac16_fresh_db_is_v2(appdb):
-    assert _version(appdb) == 2
+    assert _version(appdb) == LATEST
     assert len(_trigger_sql(appdb)) == 1
 
 
@@ -113,7 +123,7 @@ def test_ac16_reopen_v2_does_not_rerun_migration(tmp_path):
     for _ in range(2):
         db = AppDb(path)
         try:
-            assert _version(db) == 2
+            assert _version(db) == LATEST
             assert len(db.projects(include_archived=True)) == 3
             assert len(_trigger_sql(db)) == 1
         finally:
@@ -129,7 +139,7 @@ def test_ac16_migration_runs_once_even_if_002_would_fail_on_rerun(tmp_path):
     conn.close()
     db = AppDb(path)                                        # must not raise
     try:
-        assert _version(db) == 2
+        assert _version(db) == LATEST
     finally:
         db.close()
 

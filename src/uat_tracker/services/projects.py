@@ -30,6 +30,7 @@ import dataclasses
 import os
 import re
 import tempfile
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -38,6 +39,7 @@ from ..config import Config, apply_overrides
 from ..excel.sheets import SHEETS, TEST_PROGRESS, with_overrides
 from ..storage.app_db import AppDb
 from .auth import ADMIN, PMO, QA, name_key, now_iso
+from .date_window import backfill_windows, dates_in_workbook, window_from_dates
 
 if TYPE_CHECKING:
     from .sharepoint_link import SyncedLibrary
@@ -131,7 +133,13 @@ def open_project(base: Config, project: dict):
 
 
 def open_app_db(base: Config) -> AppDb:
-    return AppDb(base.root_dir / "app.db")
+    """app.db; older projects without a date window get the one they use today (once)."""
+    appdb = AppDb(base.root_dir / "app.db")
+    try:
+        backfill_windows(appdb, base, now_iso())
+    except Exception:                       # e.g. database busy: never blocks opening; project_config falls back
+        log.warning("Could not set the date window of older projects", exc_info=True)
+    return appdb
 
 
 def _with_repo(base, project, fn):
@@ -293,12 +301,15 @@ def app_ids_in(path: Path) -> set[str]:
 # --------------------------------------------------------------------------- create / import / relink / archive
 
 def _new_project(base: Config, appdb: AppDb, person: Person, name: str, excel_path: Path, action: str,
-                 detail: str) -> dict:
+                 detail: str, dates: Sequence[date] = ()) -> dict:
+    """dates: the clear dates of an imported file (none for Create) -> the project's date window."""
     ts = now_iso()
+    ws, we = window_from_dates(dates, date.fromisoformat(ts[:10]))
     with appdb.transaction():
         pid = appdb.next_project_id()
         appdb.insert_project({"id": pid, "name": name, "excel_path": str(excel_path), "created_at": ts,
-                              "created_by": person.editor})
+                              "created_by": person.editor, "window_start": ws.isoformat(),
+                              "window_end": we.isoformat()})
         appdb.log_event(ts=ts, project_id=pid, editor=person.editor, action=action, detail=detail)
     project = appdb.get_project(pid)
 
@@ -364,7 +375,19 @@ def _import_file(base: Config, appdb: AppDb, person: Person, path: Path, link_ur
     name = name_from_file(path)
     if not name:
         raise ProjectError("The file name gives no project name")
-    return _new_project(base, appdb, person, name, path, "imported", f"existing file {path}" + _source(link_url))
+    dates = _workbook_dates(base, path)
+    return _new_project(base, appdb, person, name, path, "imported", f"existing file {path}" + _source(link_url),
+                        dates)
+
+
+def _workbook_dates(base: Config, path: Path) -> list[date]:
+    """The file's clear dates for the new project's window. Never fails the import: on any error the
+    Create formula is used (the first read of the file reports the file's problems as before)."""
+    try:
+        return dates_in_workbook(path, base.header_overrides)
+    except Exception:
+        log.warning("Could not read the dates in %s for the date window; using the default", path, exc_info=True)
+        return []
 
 
 def relink(base: Config, appdb: AppDb, person: Person, project_id: str, new_path: Path) -> str:
@@ -445,6 +468,18 @@ def set_window(base: Config, appdb: AppDb, person: Person, project_id: str, star
         appdb.update_project(project_id, window_start=start.isoformat(), window_end=end.isoformat())
         appdb.log_event(ts=ts, project_id=project_id, editor=person.editor, action="window",
                         detail=f"{start} .. {end}")
+
+
+def reread_after_window(cfg: Config, repo, editor: str):
+    """W-6: read the project's Excel file again with cfg's (new) window, even if the file did not change, so
+    dates now inside the window come back and their out-of-window reviews close; dates now outside go to
+    review. -> ImportResult, or None when nothing was read: no file set / file missing / reading paused
+    (Clear project data). The caller holds the sync lock. A successful read clears the reread request
+    (importer.request_reread); when nothing is read the request stays for the sync / Import from Excel (T69)."""
+    from .importer import S_PAUSED, run_import
+    if cfg.excel_path is None or not Path(cfg.excel_path).exists() or repo.get_setting(S_PAUSED):
+        return None
+    return run_import(cfg, repo, editor=editor)
 
 
 class AttachmentDirError(ProjectError):

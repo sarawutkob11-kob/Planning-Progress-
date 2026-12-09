@@ -1090,27 +1090,75 @@ REAL_EXCEL_DV = {UAT_PLAN: "Not Start,In progress,Blocked,Complete",
                  DEFECT_LIST: "Open,Assigned,Fixed,Retest,Close,Rejected"}
 
 
-def test_review_flush_on_real_excel_values_no_reset_and_no_dv_note():
-    """Review 3rd yellow (writer.py flush path): DV as real Excel reports it -> ok on all 3 sheets, no
-    Delete/Add, no save for the DV, and the flush log note is empty."""
+def _with_app_id(header: list) -> list:
+    """Header with the hidden App ID column at the end of the table (before a blank header / legend)."""
+    end = next((i for i, h in enumerate(header) if i > 0 and h is None), len(header))
+    return header[:end] + [W.APP_ID_HEADER] + header[end:]
+
+
+class _CellSheet(ComSheet):
+    """ComSheet with cell values kept in a dict (the fake ComWs only knows the header row and validation);
+    header + Status validation still go through the real COM code."""
+
+    def get(self, row, col):
+        return self.ws.cells.get((row, col))
+
+    def has_formula(self, row, col):
+        return False
+
+    def set_text(self, row, col, text):
+        self.ws.cells[(row, col)] = text
+
+
+class _CellBook(ComBook):
+    def sheet(self, name):
+        return _CellSheet(self.sheets[name])
+
+
+def _real_excel_sheets() -> dict:
     sheets = {}
     for n in NAMES:
-        col = _col_of(n, HEADERS[n])
+        header = _with_app_id(HEADERS[n])
+        col = _col_of(n, header)
         st = {"Type": 3, "AlertStyle": 1, "Operator": 1, "Formula1": REAL_EXCEL_DV[n], "IgnoreBlank": True,
               "InCellDropdown": True, "ShowError": True, "ErrorTitle": "Invalid Status",
               "ErrorMessage": sv.status_rule(n).error_message}
-        sheets[n] = ComWs(HEADERS[n], sep=",", dv={col: st})
+        sheets[n] = ComWs(header, sep=",", dv={col: st})
         sheets[n].Application = _TupleApp(sheets[n])          # win32com dynamic dispatch form
+        sheets[n].cells = {}
         assert ComSheet(sheets[n]).status_validation_ok(col, sv.status_rule(n)), n
-    book = ComBook(sheets)
+    return sheets
+
+
+def test_review_flush_on_real_excel_values_no_reset_and_no_dv_note():
+    """Review 3rd yellow (writer.py flush path): DV as real Excel reports it -> ok on all 3 sheets, no
+    Delete/Add, no save for the DV, and the flush log note is empty.
+    T56: the flush goes through write_workbook: one cell written -> saved exactly once (for the cell), closed."""
+    sheets = _real_excel_sheets()
+    book = _CellBook(sheets)
     rep = ensure_status_validation(book, SHEETS)
     assert rep.set_on == [] and rep.skipped == []
+    assert book.saved == 0                                            # nothing to save for the DV alone
     for n in NAMES:
         assert not [e for e in sheets[n].log if e[0] in ("Add", "Delete", "set")], n
-    report = W.WriteReport(written=[(TEST_PROGRESS, "TP-1", "remark")],
-                           status_dv_set=rep.set_on, status_dv_skipped=rep.skipped)
+
+    # the real flush: write_workbook with one remark write on Test Progress
+    tp = sheets[TEST_PROGRESS]
+    id_col = tp.header.index(W.APP_ID_HEADER) + 1
+    remark_col = tp.header.index("Remark") + 1
+    tp.cells[(2, id_col)] = "TP-1"
+    write = W.CellWrite(TEST_PROGRESS, "TP-1", "remark", 2, json.dumps({"kind": "text", "value": "note"}))
+    flush_book = _CellBook(sheets)
+    report = write_workbook(lambda p: flush_book, Path("x.xlsx"), SHEETS, [write], {})
+    assert report.written == [(TEST_PROGRESS, "TP-1", "remark")] and report.failed == []
+    assert report.status_dv_set == [] and report.status_dv_skipped == []
+    assert report.id_column_added == []
+    assert tp.cells[(2, remark_col)] == "note"
+    assert flush_book.saved == 1 and flush_book.closed == 1          # saved once, for the cell write
+    for n in NAMES:
+        assert not [e for e in sheets[n].log if e[0] in ("Add", "Delete", "set")], n
     assert sync_mod._dv_note(report) == ""
-    assert "Status drop-down" not in sv.status_dv_message(rep.set_on, rep.skipped)
+    assert "Status drop-down" not in sv.status_dv_message(report.status_dv_set, report.status_dv_skipped)
 
 
 # --------------------------------------------------------------------------- AC-V8 repair on pull

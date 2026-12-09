@@ -192,7 +192,7 @@ class SettingsScreen(Screen):
         row.addWidget(self.win_to)
         row.addStretch(1)
         form.addRow(t("proj.window"), row)
-        form.addRow("", label(t("proj.window_note"), "muted"))
+        form.addRow("", label(t("proj.window_note"), "muted", wrap_text=True))
         cl.addLayout(form)
         if self.manager:
             ab = button(t("proj.archive"))
@@ -385,6 +385,7 @@ class SettingsScreen(Screen):
             self.dry.setChecked(True)
             return
         excel = self.excel.text().strip() if self.excel is not None else ""
+        window_changed = False
         try:
             if app and cfg.project_id:
                 import datetime as dt
@@ -392,6 +393,7 @@ class SettingsScreen(Screen):
                 if (ws, we) != (cfg.window_start, cfg.window_end):
                     projects.set_window(app.base, app.appdb, app.person, cfg.project_id, ws, we)
                     self.ctx.base_cfg = projects.project_config(app.base, app.appdb.get_project(cfg.project_id))
+                    window_changed = True
             save_settings(repo, self.ctx.actor, fail_pct=self.fail.value(), dry_run=self.dry.isChecked(),
                           pmo_email=self.pmo.text() if self.manager else None,
                           email_time=self.time.time().toString("HH:mm"),
@@ -407,8 +409,38 @@ class SettingsScreen(Screen):
             return
         self.api_key.clear()
         self.ctx.reload_cfg()
+        if window_changed:
+            return self._reread_after_window()
         info(self, t("set.saved"))
         self.ctx.refresh_all()
+
+    def _reread_after_window(self):
+        """The window changed: the sync gets the new window, and the Excel file is read again now (W-6).
+        The reread request is stored first, so when the read below can't run (sync busy, paused, file missing)
+        the sync / Import from Excel reads the file once with the new window later (T69)."""
+        from ...services.importer import reread_editor, request_reread
+        from ...services.sync import SyncBusy
+        from ..worker import friendly, project_repo, run_in_worker, sync_locked
+        app, cfg, editor = self.ctx.app, self.ctx.cfg, self.ctx.editor
+        request_reread(self.ctx.repo, cfg, editor)     # before the new SyncThread starts: it may read it first
+        app.restart_sync()                             # a new SyncThread with the new window
+
+        def job():
+            with project_repo(cfg) as repo, sync_locked(cfg):
+                return projects.reread_after_window(cfg, repo, editor)
+
+        def done(_result):
+            info(self, t("set.saved"))
+            self.ctx.refresh_all()
+
+        def failed(exc):                               # window saved; the stored request reads it later
+            if isinstance(exc, SyncBusy):              # the new sync may already have read it (request gone)
+                done_already = reread_editor(self.ctx.repo, cfg) is None
+                info(self, t("set.saved") if done_already else t("proj.window_reread_later"))
+            else:
+                error(self, friendly(exc))
+            self.ctx.refresh_all()
+        return run_in_worker(self, t("proj.window_rereading"), job, done, failed, name="window-reread")
 
     def _schedule(self):
         try:

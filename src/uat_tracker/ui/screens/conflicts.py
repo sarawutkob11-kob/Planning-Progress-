@@ -17,7 +17,7 @@ from ...parsing.status import DEFECT_STATUSES, TASK_STATUSES
 from ...services.resolve import ResolveError, resolve_conflict, resolve_review
 from ...services.review_suggest import suggestions
 from ...services.sync import SyncService
-from ..dialogs import error, info
+from ..dialogs import error, error_text, info
 from ..i18n import t
 from ..widgets import DatePicker, button, card, label, tag
 from .base import ChipRow, Screen, clear_layout
@@ -194,7 +194,7 @@ class ConflictsScreen(Screen):
             resolve_conflict(self.ctx.cfg, self.ctx.repo, c["id"], choice, actor=self.ctx.actor,
                              reason=reason, new_value=new_value)
         except (ResolveError, PermissionDenied) as exc:
-            error(self, str(exc))
+            error(self, error_text(exc))
             return
         from ..worker import friendly, project_repo, run_in_worker, sync_locked
         cfg = self.ctx.cfg
@@ -257,7 +257,7 @@ class ConflictsScreen(Screen):
             resolve_review(self.ctx.cfg, self.ctx.repo, r["id"], value or None, actor=self.ctx.actor,
                            reason="Conflict Center")
         except (ResolveError, PermissionDenied) as exc:
-            error(self, str(exc))
+            error(self, error_text(exc))
             return
         info(self, t("rev.done"))
         self.ctx.refresh_all()

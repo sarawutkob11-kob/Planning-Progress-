@@ -188,7 +188,9 @@ def migrate(base, old_dir: Path, *, project_name: str = "RAMC UAT", confirm: boo
             ts = now_iso()
             with appdb.transaction():
                 appdb.insert_project({"id": rep.project_id, "name": project_name, "excel_path": str(rep.new_excel),
-                                      "created_at": ts, "created_by": editor})
+                                      "created_at": ts, "created_by": editor,
+                                      "window_start": base.window_start.isoformat(),   # the window in use
+                                      "window_end": base.window_end.isoformat()})
                 for d in holidays:
                     appdb.conn.execute("INSERT OR REPLACE INTO holiday (date, name, source, fetched_at) VALUES (?,?,?,?)", d)
                 for f in fetches:

@@ -13,7 +13,7 @@ from ...excel.sheets import DEFECT_LIST
 from ...parsing.dates import fmt
 from ...services import views
 from ...services.edits import EditError, edit_item
-from ..dialogs import DefectDialog, error
+from ..dialogs import DefectDialog, error, error_text
 from ..i18n import t
 from ..widgets import button, card, label, tag, wrap
 from .base import ChipRow, Screen, clear_layout
@@ -196,7 +196,7 @@ class DefectsScreen(Screen):
         try:
             edit_item(self.ctx.cfg, self.ctx.repo, DEFECT_LIST, item_id, {"status": status}, actor=self.ctx.actor)
         except (EditError, PermissionDenied) as exc:
-            error(self, str(exc))
+            error(self, error_text(exc))
         self.ctx.refresh_all()
 
     def edit(self, item_id):

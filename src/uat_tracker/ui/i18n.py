@@ -476,8 +476,20 @@ TEXT: dict[str, tuple[str, str]] = {      # key: (English, Thai)
     "proj.card": ("Project", "โปรเจกต์"),
     "proj.file": ("Excel file", "ไฟล์ Excel"),
     "proj.window": ("Date window", "ช่วงวันที่ที่ยอมรับ"),
-    "proj.window_note": ("Dates outside this window go to the PMO review queue.",
-                         "วันที่นอกช่วงนี้จะถูกส่งเข้าคิวตรวจของ PMO"),
+    "proj.window_note": ("Set automatically when the project was created or imported. Dates outside this window go "
+                         "to the PMO review queue; widen it if the project runs longer.",
+                         "ตั้งให้อัตโนมัติตอนสร้างหรือนำเข้าโปรเจกต์ วันที่นอกช่วงนี้จะถูกส่งเข้าคิวตรวจของ PMO "
+                         "ถ้าโปรเจกต์ยาวกว่านี้ให้ขยายช่วง"),
+    "proj.window_out": ("{field}: {date} is outside this project's date window ({start} - {end}). An Admin, PMO or "
+                        "User BU/PM can change the window in Settings > Project.",
+                        "{field}: {date} อยู่นอกช่วงวันที่ของโปรเจกต์นี้ ({start} - {end}) ให้ Admin, PMO หรือ "
+                        "User BU/PM แก้ช่วงวันที่ได้ที่ ตั้งค่า (Settings) > โปรเจกต์"),
+    "proj.window_rereading": ("Reading the Excel file again with the new date window…",
+                              "กำลังอ่านไฟล์ Excel ใหม่ด้วยช่วงวันที่ใหม่…"),
+    "proj.window_reread_later": ("Settings saved. The Excel file is busy right now, so it will be read again with "
+                                 "the new date window automatically at the next sync.",
+                                 "บันทึกการตั้งค่าแล้ว ตอนนี้ไฟล์ Excel ไม่ว่าง ระบบจะอ่านไฟล์ใหม่ด้วยช่วงวันที่ใหม่"
+                                 "ให้อัตโนมัติในการซิงก์รอบถัดไป"),
     "proj.archive": ("Archive project", "Archive โปรเจกต์"),
     "proj.archive_q": ("Archive '{n}'? It is hidden from the list; all data is kept and it can be restored.",
                        "Archive '{n}' ใช่ไหม? โปรเจกต์จะถูกซ่อน ข้อมูลยังอยู่ครบและนำกลับมาได้"),

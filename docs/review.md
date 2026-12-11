@@ -1,3 +1,5 @@
+> review ที่ปิดแล้วถูกตัดออกเพื่อลด token — Connector handoff (Round 22 + discovery, T71–T84, review 2026-12-11): `git show 798bdcb:docs/review.md`
+
 # Code Review — 2026-12-03
 
 ขอบเขต: งานเล็กนอก spec (ผู้ใช้อนุมัติแล้ว) — build แอปเป็น `.exe` ไฟล์เดียวด้วย PyInstaller (`--onefile --noconsole`)
@@ -258,42 +260,3 @@
 - [src/uat_tracker/services/projects.py:316-320] โปรเจกต์ใหม่ไม่มี `project_event` action `"window"` สำหรับค่าเริ่มต้นที่คำนวณให้ (มีแค่ `created` / `imported`) — ประวัติไม่บอกว่า window เริ่มต้นมาจากข้อมูลหรือสูตร Create; อาจต่อท้าย detail เช่น `; window 2027-01-01 .. 2028-06-30 (from 154 dates)` (spec ไม่บังคับ)
 - [src/uat_tracker/services/date_window.py:777-801] import โปรเจกต์อ่าน workbook สองรอบ (คำนวณ window + import ครั้งแรก) — ไฟล์ใหญ่บน OneDrive จะช้าขึ้นเท่าตัว ยอมรับได้ตอนนี้; ถ้าเป็นปัญหาค่อย cache ผล `read_sheets`
 - [src/uat_tracker/services/date_window.py:839] `OutsideWindow.__init__` รับ 4 argument แต่ `self.args == (message,)` — `pickle`/`copy` ของ exception นี้จะล้ม (`__reduce__` เรียก `cls(*args)`) ปัจจุบันไม่มีจุดไหน pickle (Qt signal ส่ง object ตรง) ถ้าอนาคตใช้ multiprocessing ให้เพิ่ม `__reduce__`
-
----
-
-# Code Review — 2026-12-11 (Round 22: Database Connector handoff, T78–T84)
-
-ขอบเขต: `src/uat_tracker/config.py`, `src/uat_tracker/ui/i18n.py`, `src/uat_tracker/ui/screens/test_progress.py`, `README.md` (ส่วน Database Connector), `src/uat_tracker/services/connector_handoff.py`, `src/uat_tracker/services/connector_pipe_win.py`, `tests/test_connector_config.py`, `tests/test_connector_handoff.py`, `tests/test_connector_pipe_win.py`, `tests/test_ui_connector.py`, `tests/test_connector_qa.py`, `tests/test_ui_connector_qa.py`. ไม่ตรวจ `run.ps1`, `tests/test_sync_b2.py` (งานที่ผู้ใช้ยังทำอยู่)
-Test: 6 ไฟล์ข้างบน `271 passed` (ไม่เปิด pipe จริง / ไม่ spawn process จริง / ไม่ต่อ DB)
-
-## สรุป
-**ผ่าน** — 🔴 0, 🟡 1, 🟢 7
-
-สิ่งที่ตรวจแล้วถูกต้อง:
-- **Payload / credential:** `encode_request` (`connector_handoff.py:120-127`) สร้าง dict จาก 5 field คงที่เท่านั้น; `_load_connector_mapping` (`config.py`) อ่านแค่ `application` + 3 ชื่อ key อื่น (เช่น `password`) ไม่ถูกเก็บใน dataclass; ส่งชื่อแบบ exact (ไม่ strip) ตรวจว่าง (`complete`) ด้วย `strip()` อย่างเดียว; request > 64 KiB → `ValueError` → `ERROR` ไม่ส่ง
-- **Owner SID (fail closed):** `server_is_current_user` (`connector_pipe_win.py:219-234`) ทุกขั้นล้ม → `False`, ปิด token/process handle ใน `finally`, `current_user_sid` ปิด token ตัวเอง; `WindowsPipeConnection.server_is_current_user` ห่อ exception → `False`; `_exchange` ไม่เขียนอะไรถ้าไม่ผ่าน และเรียก `AllowSetForegroundWindow` หลังผ่านเท่านั้น
-- **SQOS / ค่าคงที่ Win32:** `SECURITY_SQOS_PRESENT=0x100000`, `SECURITY_IDENTIFICATION=0x10000`, `PIPE_READMODE_MESSAGE=2`, `PROCESS_QUERY_LIMITED_INFORMATION=0x1000`, `TOKEN_QUERY=8`, `TokenUser=1`, error 2/109/231/234 ถูกต้อง
-- **ctypes บน 64-bit:** ทุกฟังก์ชันตั้ง `restype`/`argtypes` ครบ; handle ใช้ `HANDLE` (pointer-size) ไม่ใช่ `c_int`; `INVALID_HANDLE_VALUE` เทียบด้วย `c_void_p(-1).value`; `GetNamedPipeServerProcessId` ใช้ `PULONG`; `GetTokenInformation` สองรอบ (ขอขนาด → buffer) แล้วอ่าน `TOKEN_USER.User.Sid` ขณะ buffer ยังมีชีวิต; `LocalFree` ผล `ConvertSidToStringSidW`; `WaitNamedPipeW` ไม่เคยได้ 0 (`NMPWAIT_USE_DEFAULT_WAIT`) หรือ `WAIT_FOREVER` (`max(1, ...)` และ remaining ≤ timeout)
-- **Message-mode read:** `PeekNamedPipe` วนจนมีข้อมูลหรือครบ timeout → `None`; `avail > max_bytes` → `OSError`; `ReadFile` ได้ `ERROR_MORE_DATA` → `WinApiError(OSError)` → `BAD_REPLY`; `hand_off` อ่าน `MAX_ACK_BYTES + 1` ให้ ACK ยาวเกินถูกตัดใน `decode_ack`; broken pipe → `OSError` → `BAD_REPLY`
-- **WaitNamedPipe retry:** 231 → wait ด้วยเวลาที่เหลือ แล้วลองใหม่ภายใน deadline; หมดเวลา/wait ล้ม → `PipeConnectError` (ไม่ launch); error อื่น → `PipeConnectError`; handle ปิดเมื่อ `SetNamedPipeHandleState` ล้ม; `_run` ปิด connection ใน `finally` ทุกทาง
-- **Launcher:** `.exe` + `is_file()` เท่านั้น, ไม่ค้นหาเอง; `Popen([path], shell=False, DEVNULL x3, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)` ไม่มี argument; launch ≤ 1 ครั้ง, retry หลัง launch มี deadline
-- **Threading/UI:** `hand_off` รันใน `run_in_worker` (QThread) worker ไม่แตะ widget/ctx/repo (จับ `target`, `path` ไว้ก่อน); callback กลับ UI thread ผ่าน signal; กันกดซ้ำทั้ง `_conn_running` และ modal progress; ปุ่ม enable จาก `table.selectedItems()` จริง (ไม่ใช้ `self.selected`) และอัปเดตใน `_select` + ท้าย `refresh`; `_connector_failed` ไม่แสดง `str(exc)`
-- **ไม่แตะข้อมูล:** ไม่มีการเรียก repo write / `refresh_all` / Excel ใน flow นี้ (test เทียบ `load_items`, pending, sha ของ Excel ทุก outcome)
-- **Log:** มีแค่ `request_id` + outcome + `launched` และชื่อชนิด exception — ไม่มีชื่อ Profile/Group/Script, payload, path
-- **i18n:** key `tp.connector*`, `conn.working` และ `conn.<outcome>` ครบทุก `Outcome` ทั้ง EN/TH, placeholder EN = TH, ไม่มี key `conn.*` ซ้ำ
-- **ข้อมูลจริงใน repo:** ไฟล์ใหม่ใช้ค่าสมมติ (`App-A`, `UAT-Profile`, SID `S-1-5-21-1000-...`, `@example.test`); ไม่มีชื่อบริษัท/อีเมลจริง (`OFSAA` ในชื่อ pipe เป็นชื่อ contract ที่ตกลงกับ Connector ไม่ใช่ข้อมูลบริษัท)
-
-## 🔴 Critical (ต้องแก้ก่อน merge)
-- ไม่มี
-
-## 🟡 Warning (ควรแก้)
-- [src/uat_tracker/services/connector_pipe_win.py:304-316] **ได้ 231 แล้วรอบถัดไปได้ error 2 → `PipeNotFound` → launch Connector ตัวที่สอง** (QA observation 2) — สถานการณ์: Connector เปิดอยู่แต่ instance ทุกตัวกำลังใช้งาน (231) → `WaitNamedPipeW` คืน True → ระหว่างนั้น Connector ปิด instance และยังไม่สร้างตัวใหม่ (หรือกำลังปิดโปรแกรม) → `CreateFileW` ได้ 2 → `_open` raise `PipeNotFound` → `hand_off` เข้าทาง "Connector ไม่ได้เปิด" ผลกระทบ: (ก) มี `connector_path` → spawn `.exe` อีกตัว (Connector เป็น single-instance ด้วย mutex จึงแค่ focus หน้าต่างเดิมแล้วออก แล้ว retry ต่อได้ → request ยังส่งครั้งเดียว — ไม่มีข้อมูลเสีย), (ข) ไม่มี path → ผู้ใช้เห็น `conn.no_path` "Database Connector ไม่ได้เปิดอยู่" ทั้งที่เปิดอยู่ (ข้อความผิด) และขัด invariant ของ design ("`PipeConnectError` = listener exists → never launch"). โอกาสเกิดต่ำ (ต้องมี client อื่นใช้ pipe พร้อมกัน) ความรุนแรงจึงอยู่ระดับ Warning ไม่ใช่ Critical — แนวทางแก้: ใน `_open` จำว่าเคยเห็น 231 แล้ว (`seen_busy = True`) ถ้าหลังจากนั้นได้ 2 ให้ raise `PipeConnectError` (หรือวน retry จนครบ deadline) + เพิ่ม test `create=(231, 2)` → `CONNECT_FAILED`, launcher ไม่ถูกเรียก
-
-## 🟢 Suggestion (ทางเลือก)
-- [src/uat_tracker/services/connector_handoff.py:144-148] **ACK `{"request_id": null, "status": "busy"}` → `BAD_REPLY`** (QA observation 1) — Connector ตอบแบบนี้เมื่อ handler ฝั่งนั้นล้ม; ผู้ใช้เห็น "ตอบกลับไม่ถูกต้อง ยังไม่ยืนยันผล" แทน "busy ลองใหม่ภายหลัง" — ปลอดภัย (ไม่แสดงสำเร็จ, ตรง AC-H17 และ contract ที่ระบุ `null` เฉพาะ `invalid`) จึงไม่ต้องแก้ฝั่งนี้; ทางที่ถูกคือให้ Connector echo `request_id` ที่ parse ได้แล้วใน ACK `busy`. ถ้าต้องการรองรับฝั่ง client ก็รับ `null` + `busy` เป็น `BUSY` ได้ (เป็นสถานะไม่สำเร็จเช่นกัน) แต่ต้องอัปเดต design/test
-- [src/uat_tracker/services/connector_handoff.py:157-175] `connector_path` แบบ relative ไม่ถูก resolve: `is_file()` ตรวจเทียบ CWD ของแอป แต่ `Popen` ส่ง `cwd=path.parent` และ `CreateProcess` (lpApplicationName = NULL) มี search order ของตัวเอง (โฟลเดอร์ของ exe แม่ก่อน) — ไฟล์ที่ถูกตรวจกับไฟล์ที่ถูกรันอาจไม่ใช่ตัวเดียวกันเมื่อเป็นชื่อไฟล์เปล่า; แนะนำ `path = path.resolve()` (หรือบังคับ absolute) ใน `launcher_problem`/`launch_connector`. นอกจากนี้ object `Popen` ถูกทิ้งขณะ process ยังรัน → `ResourceWarning` ใน `__del__` (ไม่มีผลจริง)
-- [src/uat_tracker/services/connector_handoff.py:135-138] JSON ซ้อนลึก (≤ 4 KiB เช่น `[[[[...`) ทำให้ `json.loads` raise `RecursionError` ซึ่งไม่ใช่ `ValueError` → หลุดไป `except Exception` ใน `hand_off` → `ERROR` แทน `BAD_REPLY` (ยังไม่แสดงสำเร็จ) — เพิ่ม `RecursionError` ใน except
-- [src/uat_tracker/services/connector_pipe_win.py:265-267, 173-177] `WriteFile` แบบ synchronous ไม่มี timeout: ถ้า Connector ไม่อ่านและ request ใหญ่กว่า in-buffer ของ pipe ฝั่ง Connector worker จะค้างและ modal progress ค้างไม่มีกำหนด — request จริงเป็นชื่อ 3 ค่า (เล็กมาก) จึงโอกาสต่ำ; แนะนำระบุใน contract ว่า in-buffer ของ Connector ≥ `MAX_REQUEST_BYTES` หรือลด `MAX_REQUEST_BYTES` ให้ ≤ buffer ที่ Connector ตั้ง
-- [src/uat_tracker/ui/screens/test_progress.py:240-252] ถ้า `run_in_worker` raise แบบ synchronous (เช่น สร้าง QThread/dialog ไม่ได้) `_conn_running` ค้างเป็น `True` → ปุ่ม disabled จนปิดแอป — โอกาสต่ำมาก; ห่อด้วย `try/except` แล้ว reset + `error(t("conn.error"))`. และ `self._conn_target` ถูกสร้างครั้งแรกใน `_open_connector` ควร init ใน `__init__` (อ่านง่าย / lint)
-- [src/uat_tracker/services/connector_pipe_win.py:91, 191, 200-219, 241, 293, 299; src/uat_tracker/config.py `_load_connector_mapping(entry, ...)`] type hints ไม่ครบ (`api`, `h`, `handle`, `entry` ไม่มี annotation) — ใช้ `Protocol` ของ api หรืออย่างน้อย `object`/`dict` ตามกติกา PEP 8 + type hints ของโปรเจกต์
-- [src/uat_tracker/ui/screens/test_progress.py:254-260] UX: หลัง ACK `ok` Connector ถูกยกขึ้นหน้าแล้ว แต่ Planning Progress เปิด `info` box ตามมา ซึ่งอาจกะพริบ taskbar หรือดึง focus กลับ — ยืนยันใน T85 (E2E) ข้อ (5); ถ้ารบกวน พิจารณาแสดงผล `ok` แบบไม่ modal (เช่น status/toast)

@@ -2,6 +2,8 @@
 
 สถานะ: `[ ]` ยังไม่เริ่ม, `[~]` กำลังทำ, `[x]` เสร็จและ test ผ่าน, `[!]` ติดปัญหา
 
+> งานที่เสร็จแล้วถูกตัดออกเพื่อลด token — Connector handoff (Round 22 + discovery, T71–T84): `git show 798bdcb:docs/tasks.md`
+
 ## ลบโปรเจกต์ (Delete project) (25-Nov-2026) — spec/design section "2026-11-25 — ลบโปรเจกต์"
 
 > AC ในหัวข้อนี้หมายถึง AC ของ spec section "ลบโปรเจกต์" (ไม่ใช่ AC-1..23 ของ Weekly Report ด้านบน)
@@ -195,118 +197,20 @@
 - [x] T70: ข้อความ TH ของ `proj.window_out` ชี้ไปเมนูภาษาไทย (🟡 ข้อ 2)
   - ไฟล์: src/uat_tracker/ui/i18n.py, tests/test_date_window_qa.py (assertion ข้อความ TH เดิม 2 จุด), tests/test_reread_pending.py
   - ทำอะไร: TH "... แก้ช่วงวันที่ได้ที่ ตั้งค่า (Settings) > โปรเจกต์" (AC-W16 ยังมี `Settings`); ตรวจ key TH ใหม่อื่น (`proj.window_note`, `proj.window_rereading`) ไม่มีการอ้างเมนู Settings
-
-## Database Connector จากหน้า Test Progress (09-Dec-2026) — design draft อ้างอิง spec discovery/clarification 2026-12-09
-
-> **ถูกแทน (superseded) 2026-12-09 โดย Round 22 → T78–T85 ด้านล่าง** คงรายการเดิมไว้เป็นประวัติ ห้ามเริ่มงานจาก T71–T77: T74 (import ผล export) และส่วน export / import / preview / audit ใน T75–T77 อยู่นอกขอบเขตตาม spec Round 22; ส่วนที่ยังใช้ (toolbar action, mapping, launch, security, test, เอกสาร, E2E) ย้ายไปอยู่ใน T78–T85 แล้ว
-
-> งานในรายการนี้ยังไม่ใช่ implementation approval. T71 ต้องทำก่อนทุกงานอื่นและพิสูจน์ capability ของ Connector จากเจ้าของระบบ/เอกสาร/การทดลองที่ปลอดภัย. ถ้า preselect ไม่รองรับ ให้ขอ decision ใหม่สำหรับการเปิด Connector ปกติให้ผู้ใช้เลือกเอง; ถ้า supported launch หรือ export ทำไม่ได้ ให้หยุดและรายงาน blocker. ห้ามแต่ง API/CLI/deep link/protocol/output schema, ห้าม UI automation, ห้าม direct-write `tracker.db`, และห้ามเก็บ DB credentials ใน Planning Progress.
-
-- [!] T71: (SUPERSEDED — ปิดโดย decision D1–D8 / Round 22) Discovery gate — ยืนยัน Connector executable/version, invocation, preselection และ export/output
-  - ไฟล์: docs/spec.md (เพิ่มบันทึกผล/คำถามหลังได้รับหลักฐาน), docs/design.md (ปรับเฉพาะเมื่อมีผล discovery และยังคง version history)
-  - ทำอะไร: ขอเจ้าของ Connector/IT ระบุ executable และ version พร้อมเอกสารทางการ; พิสูจน์ supported launch จาก Planning Progress, preselect Group/Script, การคงให้ผู้ใช้ตรวจและกด Run เอง, selected-app context ที่จำเป็น, และ export/output/หลักฐานผล โดยใช้ข้อมูลทดสอบที่อนุมัติ; บันทึกผู้ยืนยัน/วันที่/หลักฐาน/ข้อจำกัด. ถ้า preselect ไม่ได้แต่เปิดปกติและ export รองรับ ให้เสนอ fallback A เพื่อขอ decision ใหม่; ถ้า launch/output ไม่มีทางที่รองรับ ให้หยุด ไม่เริ่ม T72-T77 และส่ง blocker กลับหัวหน้า/ผู้ใช้. ห้ามใช้ automation จำลอง UI.
-  - AC ที่ครอบคลุม: AC-I13, AC-I14, AC-I15, AC-I16, AC-I17, AC-I18, AC-I19, AC-I20, AC-I21, AC-I22, AC-I23, AC-I24, AC-I25 (เฉพาะส่วน discovery/capability; การผ่าน task ไม่ใช่อนุมัติ implementation)
-
-- [!] T72: (SUPERSEDED — แทนโดย T78; mapping/config ตอบแล้วใน Q-H1/Q-H7, security = D5) ยืนยัน configuration, mapping และ security policy
-  - ไฟล์: ยังไม่กำหนด; อาจมี config/service docs/tests หลังได้ decision
-  - ทำอะไร: หลัง T71 และการยืนยัน scope จากผู้ใช้/เจ้าของ Connector ระบุชื่อ Group/Script จริง (ห้ามใช้ `SQL Script` เป็นชื่อจริง), selected application key, ผู้รับผิดชอบ mapping, output fields, source-of-truth, duplicate/conflict และตำแหน่ง/รูปแบบ export; ให้ owner/IT ยืนยัน identity, permissions, credential handling, audit fields/retention และ security policy; เสนอที่เก็บ config ที่ไม่เก็บ credential แล้วรออนุมัติก่อนสร้าง schema/config/API ภายใน
-  - AC ที่ครอบคลุม: AC-I14, AC-I17, AC-I21, AC-I23, AC-I24
-  - Dependency/blocker: T71 ผ่าน, decision สำหรับ fallback (ถ้าจำเป็น), ผู้ใช้/เจ้าของระบบ/IT ยืนยัน mapping/output/security และอนุมัติ implementation แยก
-
-- [!] T73: (SUPERSEDED — แทนโดย T80, T82, T83) Toolbar launch interaction สำหรับ application row ที่เลือก
-  - ไฟล์: `src/uat_tracker/ui/screens/test_progress.py`, `src/uat_tracker/ui/i18n.py`, module launcher ที่ T71/T72 ยืนยัน (ยังไม่กำหนด)
-  - ทำอะไร: เพิ่ม toolbar action ในหน้า Test Progress; ทำงานเฉพาะ application row ที่เลือกหนึ่งรายการ, disabled เมื่อไม่มี selection, ส่งเฉพาะ context ที่ supported, แล้วเปิด Connector ตาม invocation ที่พิสูจน์แล้ว. ผู้ใช้ตรวจ Group/Script และกด Run เอง; action ห้ามสั่ง Run. ถ้าใช้ fallback A ต้องมี decision ใหม่ก่อนเปลี่ยนจาก B.
-  - AC ที่ครอบคลุม: AC-I13, AC-I15, AC-I20, AC-I22
-  - Dependency/blocker: T71 ผ่านและ T72 mapping/config ได้รับอนุมัติ; supported launch และ security policy ได้รับอนุมัติ
-
-- [!] T74: (SUPERSEDED — นอกขอบเขต Round 22, ไม่ทำ) Import ผล export — validation, preview และ confirmation ก่อนเปลี่ยนข้อมูล
-  - ไฟล์: service/import ที่เลือกหลังยืนยัน contract, UI preview/confirmation, `src/uat_tracker/ui/i18n.py`, tests ใหม่
-  - ทำอะไร: รับเฉพาะ export ตาม format/path ที่ T71/T72 ยืนยัน; validate schema, identity, required fields, duplicate/conflict และค่าที่อยู่นอกกติกา; แสดง preview/errors; Cancel/ปิด dialog ไม่เปลี่ยนข้อมูล; หลังผู้ใช้ confirm เท่านั้นจึงเรียก business/service layer ที่ตรวจ role, validation, audit และ write-back. เลือกใช้ `services.edits.edit_item` หรือออกแบบ batch service หลังตรวจ mapping; ห้ามเขียน repository/`tracker.db` โดยตรง.
-  - AC ที่ครอบคลุม: AC-I16, AC-I23, AC-I24
-  - Dependency/blocker: T71 export/output proof และ T72 field mapping, import semantics, security policy ได้รับอนุมัติ
-
-- [!] T75: (SUPERSEDED — audit ไม่ทำ (Q-H4), export/import นอกขอบเขต; error lifecycle + security ย้ายไป T80/T83) Audit, error/cancel lifecycle และ security enforcement
-  - ไฟล์: module/service launcher/import, UI status/messages, `src/uat_tracker/ui/i18n.py`, tests ใหม่ (ระบุไฟล์หลัง contract ได้ข้อสรุป)
-  - ทำอะไร: ใช้ policy ที่ owner/IT อนุมัติใน T72; บันทึก audit fields/retention และ success evidence ตามข้อมูลที่ Connector ส่งได้จริง; แยก launch failure, user cancel, export missing/invalid, import validation failure และ apply failure; ห้ามแสดง completed/success หากไม่มีหลักฐาน; บังคับใช้ identity/permissions ที่ตกลง ใช้ credential ใน Connector เท่านั้นและไม่ persist credential ใน Planning Progress; บันทึกข้อมูลอ่อนไหวให้น้อยที่สุด.
-  - AC ที่ครอบคลุม: AC-I16, AC-I17, AC-I24
-  - Dependency/blocker: T71-T74 ผ่านและ contract คงที่; security owner/IT อนุมัติใน T72
-
-- [!] T76: (SUPERSEDED — preview/import นอกขอบเขต; test ย้ายไปอยู่ในแต่ละ task T78–T84) Tests สำหรับ mapping, launch, preview/import, cancel/error และ security boundaries
-  - ไฟล์: tests ใหม่/ที่มีอยู่ตาม module ที่อนุมัติ; QA อัปเดตสถานะในเอกสาร
-  - ทำอะไร: ใช้ fake supported-launch adapter และ fixture export ที่ไม่มีข้อมูลจริง; ตรวจ selected/ไม่มี selection, ไม่สั่ง Run, mapping, invalid/duplicate/missing fields, preview ไม่เขียนก่อน confirm, cancel ไม่เปลี่ยนข้อมูล, confirm ผ่าน service validation/role/audit/write-back, error ไม่รายงาน success, ไม่มี credential/direct DB access. Qt ใช้ QApplication offscreen ตาม convention; ทดสอบ Connector/DB จริงเฉพาะ manual check ที่ owner อนุมัติและไม่ใช้ production data.
-  - AC ที่ครอบคลุม: AC-I13, AC-I15, AC-I16, AC-I17, AC-I20, AC-I22, AC-I23, AC-I24
-  - Dependency/blocker: T72-T75 เสร็จและ contract คงที่; implementation approval
-
-- [!] T77: (SUPERSEDED — export/import นอกขอบเขต; เอกสาร = T84, E2E = T85) เอกสาร, build/package และ end-to-end handoff verification
-  - ไฟล์: README.md, `packaging/`/build files (เฉพาะเมื่อ deployment model ที่ยืนยันต้องเปลี่ยน), tests/manual checklist
-  - ทำอะไร: บันทึก prerequisite/version/configuration ที่อนุมัติ, วิธีเปิด Connector และ export/import, role/security, cancel/error recovery และ known limitations; เปลี่ยน build/package เฉพาะเมื่อ executable/resource ต้อง bundle ตามหลักฐาน; ตรวจ package clean install โดยไม่มี credential และ end-to-end ด้วย Connector รุ่นที่ระบุ โดยผู้ใช้ยังเป็นผู้กด Run เอง.
-  - AC ที่ครอบคลุม: AC-I15, AC-I16, AC-I17, AC-I19, AC-I22, AC-I24, AC-I25
-  - Dependency/blocker: T71-T76 ผ่าน, owner/IT ยืนยัน deployment และ security, implementation approval
   - 09-Dec (developer): T69-T70 done; tests/test_reread_pending.py 14 ใหม่; full `pytest -q` 1512 passed / 0 failed
 
-## Addendum — 2026-12-09 — ผล Discovery T71: Database Connector
+## Database Connector handoff — งานที่ยังเปิด (Round 22, live contract ใน design "Live contract — Database Connector handoff")
 
-- T71 อยู่สถานะ `[!]` blocked pending user decision และการยืนยัน scope/เจ้าของงานแก้จาก owner ของ Database Connector; ผล discovery ไม่อนุมัติ implementation. T72-T77 คงสถานะ `[!]` และห้ามเริ่มงาน implementation.
-- หลักฐานที่ตรวจ: README ระบุ workflow GUI (`python database_connect_gui.py`), `Run Group` และ Excel/CSV export เป็นการกระทำใน GUI; เปิดได้หน้าต่างเดียวและเปิดซ้ำยกหน้าต่างเดิม. Targeted source search ไม่พบ `sys.argv`, `argparse`, command dispatcher ใต้ `__main__` หรือ supported external preselection API.
-- ข้อสรุปจำกัดเฉพาะ README และ source/repository version ที่ตรวจ: ยังไม่พบ supported launch/preselection contract; นี่ไม่ใช่ข้อพิสูจน์ว่าไม่มีวิธีภายนอกอื่นในทุกเวอร์ชัน. GUI export มีอยู่ แต่ยังไม่มี automated result contract สำหรับยืนยันผลหรือส่งผลกลับ. ไม่ได้ตรวจหรือพิมพ์ runtime SQL/profile secrets.
-- ทางเลือก B: ขออนุมัติ scope/design แยกใน Database Connector repo เพื่อเพิ่ม official inter-process launch contract ที่ยกหน้าต่างเดิมขึ้นและเลือก Group/Script ที่ map แล้วให้ผู้ใช้ตรวจและกด Run เอง. ต้องมี owner approval แยกก่อนเริ่มงาน Connector.
-- Manual fallback: เปิด Connector ตามปกติ; ผู้ใช้เลือก Group/Script, กด Run และ export CSV/XLSX ผ่าน GUI; จากนั้น Planning Progress รับไฟล์และแสดง preview ก่อนผู้ใช้ยืนยัน import. ยังต้องกำหนด output format, target data/field mapping, ตำแหน่งไฟล์ และ return behavior.
-- คำตัดสินที่ต้องได้ก่อนเดินต่อ: เลือกทางเลือก B หรือ manual fallback, ระบุ owner/approval, และยืนยัน output format, target fields/mapping, หลักฐานผลและ return behavior. คงข้อห้าม UI automation, direct-write `tracker.db` และเก็บ credentials ใน Planning Progress.
-- **(2026-12-09) ปิดแล้ว:** ผู้ใช้เลือกทางเลือก B (named-pipe contract D1–D8) — ดู Round 22 / T78–T85
+> T71–T84 (discovery, draft ที่ถูกแทน และ implementation Round 22) เสร็จ / ปิดแล้ว ดูย้อนหลังได้จาก `git show 798bdcb:docs/tasks.md`
 
-## Round 22: handoff จาก Test Progress ไป Database Connector ผ่าน named pipe (09-Dec-2026) — spec/design section "2026-12-09 — Round 22 ..."
-
-> AC = AC-H1..AC-H29 ของ spec Round 22; คำตอบ Q-H1..Q-H7 อยู่ใน design. test ทั้งหมดใช้ fakes (fake transport/connection, fake launcher, fake clock) ค่าสมมติเท่านั้น (`App-A`, `UAT-Profile`, `UAT Checks`, `Check App-A`, `tmp_path`) — ห้ามเปิด pipe จริง, spawn process จริง, ต่อ DB หรืออ่าน `config.toml` / `*.xlsx` / `*.db` จริง. ไม่มี dependency ใหม่ (ctypes / subprocess / json / uuid จาก standard library). คำสั่ง test: `pytest -q`
-> ค่าที่ขึ้นกับ Connector T1 (ชื่อ pipe, read mode, timeout) อยู่ในตาราง "ส่วนที่ขึ้นกับ Connector T1" ของ design เท่านั้น
-
-- [x] T78: Config `[connector]` — `ConnectorConfig` / `ConnectorMapping` (ไม่บังคับ)
-  - ไฟล์: src/uat_tracker/config.py, tests/test_connector_config.py (ใหม่)
-  - ทำอะไร: เพิ่ม dataclass `ConnectorMapping(application, profile_name, group_name, script_name)` + property `complete`, `ConnectorConfig(connector_path: Path | None = None, mappings: tuple = ())`, field `Config.connector` (default_factory) และ `_load_connector(raw, path)` เรียกใน `load_config`; อ่านเฉพาะ `connector_path` + 4 key ของ `[[connector.mapping]]` (key อื่นเพิกเฉย); `connector_path` ขยายด้วย `_expand`, ว่าง = `None`, ไม่ตรวจไฟล์ตอนโหลด; ค่า profile/group/script เก็บตามที่เขียน (ไม่ strip) ไม่ใช่ string / ไม่มี / ช่องว่างล้วน = entry ไม่ครบ (ไม่ error); `ValueError` เมื่อ `[connector]` ไม่ใช่ table, `connector_path` ไม่ใช่ string, `mapping` ไม่ใช่ array of tables, `application` ไม่มี/ว่าง หรือซ้ำหลัง `collapse(cell_text(...))`; test: ไม่มี section → `Config.connector == ConnectorConfig()` และ config เดิมโหลดได้ (`tests/test_short_config.py` ทั้งไฟล์ยังผ่าน), `%VAR%` ขยาย, ค่ามีช่องว่าง/ตัวพิมพ์ผสมเก็บตรง, entry ไม่ครบ, `password`/`host` ใน mapping และใน `[connector]` ไม่อยู่ใน dataclass (`dataclasses.fields` + `repr`), error ทุกกรณีข้างบนมีข้อความระบุ `[connector]`, `project_config` ส่งต่อ `connector`
-  - AC ที่ครอบคลุม: AC-H9, AC-H28 (ส่วน config), AC-H2 (ส่วนข้อมูล entry ไม่ครบ)
-  - Dependency/blocker: ไม่มี
-
-- [x] T79: Protocol ฝั่ง client แบบ pure — mapping lookup, request, ACK
-  - ไฟล์: src/uat_tracker/services/connector_handoff.py (ใหม่: `PROTOCOL_VERSION`, `VERSION_FIELD`, `ACK_STATUSES`, `MAX_ACK_BYTES`, `Outcome`, `HandoffTarget`, `lookup_key`, `find_mapping`, `target_for`, `new_request_id`, `encode_request`, `decode_ack`, `message_key`), tests/test_connector_handoff.py (ใหม่)
-  - ทำอะไร: ตาม design — `target_for` คืน `None` เมื่อไม่มี/ไม่ครบ, จับคู่ application ด้วย `lookup_key` (ช่องว่าง/ตัวพิมพ์ไม่สำคัญ, ใช้ค่า `application` เต็มของ item); `encode_request` สร้าง JSON 5 field (`version=1`, `request_id`, 3 ชื่อ) เท่านั้น; `new_request_id` = `uuid4().hex`; `decode_ack` → `BAD_REPLY` ทุกกรณีผิดรูปแบบ (None, เกิน `MAX_ACK_BYTES`, UTF-8/JSON ผิด, ไม่ใช่ object, ไม่มี/ไม่รู้จัก status, id ไม่ตรง) ยกเว้น `{"request_id": null, "status": "invalid"}` → `INVALID`; test: AC-H3 (ส่งค่า exact ไม่ trim/ไม่เปลี่ยนตัวพิมพ์, 2 application คนละ mapping ได้ของตัวเอง), AC-H6 (key set พอดี 5 ตัว, ไม่มี `sql`/`query`/`run`/`auto_run`/`execute`/`action`/`password`/`host`/`port`/`user`/`dsn`), AC-H7 (id 2 ครั้งไม่ซ้ำ, ผ่าน pattern `[A-Za-z0-9_-]{1,64}`, id ไม่ตรง → `BAD_REPLY`), AC-H17 (ทุกกรณีผิดรูปแบบ), ACK 6 สถานะ map ถูก, `message_key` ครบทุก `Outcome`
-  - AC ที่ครอบคลุม: AC-H3, AC-H6, AC-H7, AC-H9, AC-H17
-  - Dependency/blocker: T78
-
-- [x] T80: `hand_off()` — ลำดับต่อ pipe / launch / retry / owner SID / ACK (inject ได้ทั้งหมด)
-  - ไฟล์: src/uat_tracker/services/connector_handoff.py (`HandoffTimeouts`, `HandoffResult`, `PipeNotFound`, `PipeConnectError`, `PipeConnection` / `PipeTransport` Protocol, `launcher_problem`, `launch_connector`, `default_transport` (lazy import `connector_pipe_win`; ถ้ายังไม่มี / ไม่ใช่ Windows → transport ที่ `connect` raise `PipeConnectError`), `hand_off`), tests/test_connector_handoff.py
-  - ทำอะไร: ตาม "ลำดับใน `hand_off`" ของ design — ส่ง request ≤ 1 ครั้ง, launch ≤ 1 ครั้ง, ปิด connection ใน `finally`, `except Exception` → `ERROR`, log บรรทัดเดียว (request_id + outcome + launched) ไม่มีชื่อ/payload/path; `launch_connector` = `Popen([str(path)], shell=False, cwd=parent, DEVNULL x3, close_fds=True, creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP บน Windows)`; test (FakeTransport + FakeClock + launcher spy + monkeypatch `subprocess.Popen` สำหรับ `launch_connector`): AC-H11 (ต่อได้ครั้งแรก → ไม่เรียก launcher แม้มี path), AC-H12 (`PipeNotFound` + path `None` → `NO_PATH`, ไม่ launch), AC-H13 (path ไม่มีไฟล์ / ไม่ใช่ `.exe` → `PATH_NOT_FOUND`), AC-H14 (launch 1 ครั้ง argv = `[path]` เท่านั้น ไม่มีชื่อใน argv, retry จนต่อได้ก่อน deadline แล้วส่ง), AC-H15 (ไม่พร้อมจนเกิน deadline → `START_TIMEOUT`, launch 1 ครั้ง, ไม่ write), AC-H16 (launcher raise `OSError` / `PermissionError` → `LAUNCH_FAILED` ไม่ write), AC-H8 (`server_is_current_user=False` → `UNTRUSTED`, ไม่ write, ไม่ launch), `PipeConnectError` ครั้งแรก → `CONNECT_FAILED` ไม่ launch, AC-H18 (read `None` → `ACK_TIMEOUT`), read `OSError` → `BAD_REPLY`, ACK 6 แบบ → outcome ตรง ไม่มี resend (AC-H22, AC-H24 — write ครั้งเดียว), AC-H25 (หลัง ACK ไม่มี read/connect เพิ่ม), AC-H27 (`caplog` ไม่มีชื่อ Profile/Group/Script, ไม่มี JSON, ไม่มี path), exception แปลก → `ERROR` + log แค่ชื่อชนิด, AC-H10 (signature ไม่มี repo/cfg — test ระดับ service ยืนยันว่าเรียกได้โดยไม่มี repo)
-  - AC ที่ครอบคลุม: AC-H8, AC-H10, AC-H11, AC-H12, AC-H13, AC-H14, AC-H15, AC-H16, AC-H18, AC-H22, AC-H24, AC-H25, AC-H27
-  - Dependency/blocker: T79
-  - Developer note (2026-12-11, แก้ตาม review): pipe ตอบ busy แล้วหายไป (231 → 2) = `PipeConnectError` → `CONNECT_FAILED` ไม่ launch (`connector_pipe_win._open`); `decode_ack` จับ `RecursionError` (JSON ซ้อนลึก) → `BAD_REPLY`; `connector_path` ถูก `resolve()` ก่อนตรวจ `.exe`/is_file และใช้ path ที่ resolve แล้วตอน `Popen` (`resolve_launcher`); เก็บ reference ของ `Popen` ใน `_launched` (ตัดตัวที่จบแล้ว) กัน ResourceWarning. test: `tests/test_connector_review_fixes.py`
-
-- [x] T81: i18n key ของปุ่มและผลทุกกรณี
-  - ไฟล์: src/uat_tracker/ui/i18n.py, tests/test_connector_handoff.py (หรือ tests/test_ui_connector.py)
-  - ทำอะไร: เพิ่ม `tp.connector`, `tp.connector_tip`, `tp.connector_no_map`, `conn.working` และ `conn.<outcome>` ครบทุกค่าของ `Outcome` ตามตาราง i18n ใน design (EN, TH); test: ทุก `message_key(o)` มีใน i18n ทั้ง 2 ภาษา ไม่ว่าง, placeholder EN = TH (`string.Formatter().parse`), ข้อความ 6 สถานะ ACK ต่างกันทุกคู่ (ทั้ง EN และ TH), `conn.ok` ไม่มีคำว่า run สำเร็จ / "ran" / "รันแล้ว" แต่มี `Run Script`, `conn.profile_mismatch` มี `{profile}`, `set_lang("th")` / `("en")` ได้ข้อความตามภาษา, ไม่มีคำว่า `password` / `SQL:` / `{p}` ในข้อความ `conn.*`; test i18n เดิมผ่าน
-  - AC ที่ครอบคลุม: AC-H19, AC-H20, AC-H21, AC-H22, AC-H23, AC-H24, AC-H26, AC-H27 (ข้อความ)
-  - Dependency/blocker: T79 (`Outcome`)
-
-- [x] T82: ปุ่ม "เปิดใน Database Connector" ในหน้า Test Progress + worker
-  - ไฟล์: src/uat_tracker/ui/screens/test_progress.py, tests/test_ui_connector.py (ใหม่)
-  - ทำอะไร: ตาม "UI" ของ design — `conn_btn` หลัง `form_btn` ก่อน `up_btn` ทุก role; enable จาก selection จริงของตาราง (`_selected_row_id`, ไม่ใช้ `self.selected`) + `target_for`; tooltip `tp.select` / `tp.connector_no_map` / `tp.connector_tip`; `_select` และท้าย `refresh` เรียก `_update_conn_btn`; `_open_connector` กันซ้ำด้วย `_conn_running` และรัน `hand_off(target, path, transport=default_transport())` ใน `run_in_worker(..., name="connector")`; `_connector_done` → `info` (OK) / `error` (อื่น) ด้วย `t(message_key(...), profile=, group=, script=)` ไม่เรียก `refresh_all`; `_connector_failed` → `conn.error` ไม่แสดง `str(exc)`; test (offscreen, monkeypatch `run_in_worker` / `hand_off` / `default_transport` / `info` / `error`, ctx + repo แบบ test UI เดิม, cfg ที่มี `ConnectorConfig` สมมติ): AC-H1 (ไม่มีแถวเลือก → disabled, คลิกไม่เรียก `hand_off`), AC-H2 (แถวไม่มี / ไม่ครบ mapping → disabled + tooltip มีชื่อ app, ไม่เรียก), AC-H3 (แถวที่มี mapping → `hand_off` 1 ครั้งด้วย target ของแถวนั้น), AC-H4 (สลับแถว → enabled เปลี่ยนทันที), AC-H5 (worker ที่ยังไม่จบ → คลิกซ้ำไม่เรียก `hand_off` ครั้งที่สอง, หลัง done/failed ปุ่มกลับตามแถว), ทุก role (Admin/PMO/QA/BU) เห็นและใช้ได้, AC-H10 (ทุก outcome: `load_items` / pending / ไฟล์ Excel ไม่เปลี่ยน, `refresh_all` ไม่ถูกเรียก), AC-H19–H24 แสดงข้อความ key ที่ถูกด้วยชนิดกล่องที่ถูก (OK = info, อื่น = error), สลับภาษาแล้วข้อความปุ่มเปลี่ยน, AC-H28 (cfg ไม่มี `[connector]` → หน้าเปิดได้, ปุ่ม disabled)
-  - AC ที่ครอบคลุม: AC-H1, AC-H2, AC-H3, AC-H4, AC-H5, AC-H10, AC-H19, AC-H20, AC-H21, AC-H22, AC-H23, AC-H24, AC-H25, AC-H26 (สลับภาษา), AC-H28
-  - Dependency/blocker: T78, T79, T80, T81
-  - Developer note (2026-12-11, แก้ตาม review): `_conn_target` ตั้งค่าใน `__init__`; ถ้า `run_in_worker` raise ทันที → `_connector_failed` (reset `_conn_running`, ปุ่มกลับมา, แสดง `conn.error` ไม่แสดงรายละเอียด). test: `tests/test_ui_connector_review_fixes.py`
-
-- [x] T83: Windows named-pipe transport (ctypes) + ตรวจ owner SID
-  - ไฟล์: src/uat_tracker/services/connector_pipe_win.py (ใหม่), tests/test_connector_pipe_win.py (ใหม่)
-  - ทำอะไร: ตาม "services/connector_pipe_win.py" ของ design — `WindowsPipeTransport(name_fn, sid_check, api)`, `WindowsPipeConnection`, `server_is_current_user` (fail closed), `default_pipe_name()`, `current_user_sid`, `current_session_id`; `CreateFileW` + `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION`, `ERROR_FILE_NOT_FOUND` → `PipeNotFound`, `ERROR_PIPE_BUSY` → `WaitNamedPipeW` ภายใน timeout แล้ว `PipeConnectError`, `AllowSetForegroundWindow` best effort, read ด้วย `PeekNamedPipe` + timeout; `ctypes.windll` import แบบ lazy; test ด้วย fake `api` (ไม่เรียก WinAPI จริง, รันได้ทุก OS): map error code ทั้ง 3 แบบ, SID ตรง/ไม่ตรง/ขั้นใดล้ม → `False` และปิด handle ครบ, read timeout → `None`, broken pipe → `OSError`, เกิน `max_bytes`, `name_fn` ที่ inject ถูกใช้, ไม่มี `shell`/`subprocess` ใน module
-  - AC ที่ครอบคลุม: AC-H8 (ฝั่ง transport), AC-H18 (read timeout), AC-H29
-  - (2026-12-09) ผู้ใช้กำหนดชื่อ pipe / message mode / ACK แล้ว (ดู design "การตัดสินของผู้ใช้ตอน implement") — implement ด้วยค่าดังกล่าว
-  - Dependency/blocker: **รอผล Connector T1 (Windows named-pipe security spike)** สำหรับชื่อ pipe (design ความเสี่ยงข้อ 1: ขอให้ชื่อไม่ขึ้นกับ `APP_DIR`), read mode/framing และ flags — โครง + SID check + test ด้วย fake ทำล่วงหน้าได้ถ้าหัวหน้าอนุมัติ แต่ค่าคงที่ต้องปรับตาม T1 ก่อนปิด task. UI (T82) ไม่ขึ้นกับ task นี้ใน test (ใช้ fake)
-
-- [x] T84: เอกสาร README + รัน test ทั้งหมด
-  - ไฟล์: README.md, (แก้ source เฉพาะถ้า test ไม่ผ่าน)
-  - ทำอะไร: เพิ่มหัวข้อสั้น "Database Connector" ใน README: ปุ่มอยู่ที่ Test Progress, ตั้ง `[connector]` ใน `config.toml` (ตัวอย่างค่าสมมติตาม design, ไม่มี path จริง), ชื่อ Application ไม่สนช่องว่าง/ตัวพิมพ์ แต่ Profile/Group/Script ต้องตรงทุกตัวอักษร, rename แล้วต้องแก้ mapping, ไม่รัน SQL / ผู้ใช้กด `▶ Run Script` เอง, ไม่เก็บ credential; **ไม่แก้** `config.example.toml` / `config.full.example.toml` (design ความเสี่ยงข้อ 8); `pytest -q` ทั้งหมด — test เดิมผ่านโดยไม่แก้ (โดยเฉพาะ `tests/test_short_config.py`, test i18n, test UI เดิมของ Test Progress); grep test ใหม่ไม่มี `subprocess.Popen` จริง / `CreateFileW` จริง / `sqlite3.connect` ไปที่ DB ของ Connector; `tests/test_short_config.py::test_ac_k12_no_real_data` ผ่าน; fail ของ test เดิม → รายงานหัวหน้าก่อนแก้
-  - AC ที่ครอบคลุม: AC-H28, AC-H29
-  - Dependency/blocker: T78–T82 (T83 ถ้าเสร็จแล้วให้รวมในรอบนี้ด้วย)
-  - QA ยืนยันหลังแก้ review (2026-12-11): T78–T84 ผ่าน — connector test 8 ไฟล์ 297 passed (`-W error::ResourceWarning`), full 1823 passed + 2 fail ของ `test_sync_b2.py` (WIP นอกขอบเขต); QA เพิ่ม `tests/test_connector_qa.py`, `tests/test_ui_connector_qa.py` (รวม 231→231→2 = CONNECT_FAILED ไม่ launch, relative `connector_path` resolve ตาม cwd, `_launched` ไม่โตไม่จำกัด, Connector ปิด pipe โดยไม่ส่ง ACK / ไม่มี ACK ใน 5 วินาที → BAD_REPLY / ACK_TIMEOUT ไม่ launch ไม่ retry ปุ่มกลับมาใช้ได้)
-
-- [!] T85: End-to-end กับ Database Connector จริง (manual checklist)
-  - ไฟล์: (ไม่มี source) — บันทึกผลใน docs/tasks.md
-  - ทำอะไร: บนเครื่อง Windows ของผู้ใช้ด้วยข้อมูลทดสอบ (ไม่ใช้ production / ไม่แสดง credential): (1) Connector เปิดอยู่ → กดปุ่ม → Connector ขึ้นหน้าและเลือก Script ตาม mapping, ไม่มีอะไรรันจนผู้ใช้กด `▶ Run Script`, Planning Progress แสดง `conn.ok`; (2) Connector ปิด + `connector_path` ถูก → เปิดครั้งเดียวแล้วได้ `ok`; (3) path ไม่ตั้ง / ผิด → ข้อความให้เปิดเอง ไม่มี process ใหม่; (4) Profile ไม่ตรง / Script ไม่มี / ชื่อซ้ำ / Connector busy → ข้อความตรงสถานะ; (5) หน้าต่าง Connector ขึ้นหน้าได้จริง (design ความเสี่ยงข้อ 3); (6) ตรวจ app log มีแค่ request_id + status; (7) ข้อมูลโปรเจกต์ไม่เปลี่ยน
-  - AC ที่ครอบคลุม: AC-H11, AC-H14, AC-H19–AC-H25 (ยืนยันกับของจริง), AC-H27
-  - Dependency/blocker: **รอ Connector T3 (pipe listener) + T4 (ACK จาก main thread)** ซึ่งขึ้นกับ Connector T1 spike และ approval implementation ฝั่ง Connector; และ T83 ฝั่งนี้เสร็จด้วยค่าที่ตรงกับ T1/T3
+- [!] T85: End-to-end กับ Database Connector จริง (manual checklist โดยผู้ใช้)
+  - ทำบนเครื่อง Windows ของผู้ใช้ด้วยข้อมูลทดสอบ (ไม่ใช้ production, ไม่แสดง credential) แล้วบันทึกผลที่นี่:
+    1. Connector เปิดอยู่ → กดปุ่ม → Connector ขึ้นหน้า เลือก Script ตาม mapping, ไม่มีอะไรรันจนผู้ใช้กด `▶ Run Script`, Planning Progress แสดง `conn.ok`
+    2. Connector ปิด + `connector_path` ถูก → เปิด .exe ครั้งเดียวแล้วได้ `ok`
+    3. path ไม่ตั้ง / ผิด → ข้อความให้เปิดเอง ไม่มี process ใหม่
+    4. Profile ไม่ตรง / Script ไม่มี / ชื่อซ้ำ / Connector busy → ข้อความตรงสถานะ
+    5. หน้าต่าง Connector ขึ้นหน้าได้จริง (foreground) และ info box `conn.ok` ของ Planning Progress ไม่ดึง focus กลับ (review 🟢 ค้าง: ถ้ารบกวน พิจารณาแสดงแบบไม่ modal)
+    6. app log มีแค่ request_id + status
+    7. ข้อมูลโปรเจกต์ไม่เปลี่ยน
+  - AC: AC-H11, AC-H14, AC-H19–AC-H25, AC-H27 (ข้อความ AC อยู่ใน `git show 798bdcb:docs/spec.md`)
+  - Dependency/blocker: รอ Connector T3 (pipe listener) + T4 (ACK จาก main thread) ฝั่ง repo Connector

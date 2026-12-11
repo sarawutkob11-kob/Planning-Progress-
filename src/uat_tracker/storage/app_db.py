@@ -10,6 +10,7 @@ from pathlib import Path
 
 PROJECT_COLS = ("id", "name", "excel_path", "created_at", "created_by", "archived", "archived_at",
                 "window_start", "window_end", "attachment_dir", "attachment_url")
+CONNECTOR_PATH_KEY = "connector.path"     # settings value: DatabaseConnector.exe chosen with Browse... (Round 23)
 
 
 class AppDb:
@@ -104,3 +105,16 @@ class AppDb:
     def set_setting(self, key: str, value: str | None) -> None:
         self.conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key)"
                           " DO UPDATE SET value=excluded.value", (key, value))
+
+    # ------------------------------------------------------------------ Database Connector group (Round 23)
+    def connector_group(self, app_key: str) -> tuple[str, str] | None:
+        """(profile_name, group_name) chosen for this application key on this PC, or None."""
+        r = self.conn.execute("SELECT profile_name, group_name FROM connector_group WHERE app_key=?",
+                              (app_key,)).fetchone()
+        return (r["profile_name"], r["group_name"]) if r else None
+
+    def set_connector_group(self, app_key: str, profile_name: str, group_name: str) -> None:
+        """One row per app_key: a new choice replaces the old one. Values are stored as given (no trim)."""
+        self.conn.execute("INSERT INTO connector_group (app_key, profile_name, group_name) VALUES (?, ?, ?)"
+                          " ON CONFLICT(app_key) DO UPDATE SET profile_name=excluded.profile_name,"
+                          " group_name=excluded.group_name", (app_key, profile_name, group_name))

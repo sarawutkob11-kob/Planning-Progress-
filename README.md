@@ -361,15 +361,24 @@ The "reading Excel is paused" state (`S_PAUSED`, the `proj.paused` banner) can s
 
 ---
 
-# Database Connector handoff (Round 22, 09-Dec-2026)
+# Database Connector handoff (Round 22, 09-Dec-2026; group chosen in the app since Round 23, 11-Dec-2026)
 
-On **Test Progress**, select one application and press **Open in Database Connector** (between *Download blank form* and *Upload result file*; every role). Database Connector comes to the front (it is started once if it is not open) and selects the script mapped to that application. **Nothing runs**: check the SQL in Database Connector and press **▶ Run Script** yourself. Planning Progress shows Connector's answer (selected / not found / duplicate name / other profile open / refused / busy) and changes no project data.
+On **Test Progress**, select one application and press **Open in Database Connector** (between *Download blank form* and *Upload result file*; every role). Database Connector comes to the front (it is started once if it is not open) and opens the **group** chosen for that application. **Nothing runs and nothing connects**: press **Connect** in Database Connector (if not connected yet), then **▶ Run Group**, or pick a script and press **▶ Run Script** yourself. Planning Progress shows Connector's answer (selected / not found / duplicate name / profile missing / refused / busy) and changes no project data.
 
-Set it up in `config.toml` on each PC (optional; without it the button stays disabled). Fictional example:
+Needs the Database Connector build made in Round 23 (an older build refuses the request — Planning Progress then says Connector may be an older version).
+
+**First press for an application:** a dialog *Choose Database Connector group* opens. It lists the groups of Database Connector in one drop-down (type to filter; each row shows the group name and "<n> scripts · profile <p>"); a group whose name looks like the application is already selected. If the list cannot be found, press **Browse…** and choose `DatabaseConnector.exe` — the list must be in `script_groups.json` in the **same folder as the exe**. Press **OK**: the choice is saved and Database Connector opens that group right away. **Cancel** saves and sends nothing.
+
+- **Next presses** send straight away (no question). The line under the buttons shows which group the selected row opens; **Change group** picks another group (OK saves it and opens Connector at the new group).
+- The chosen group (its profile comes with it) and the exe path are kept in `app.db` of **this PC**: used by every project on this PC (application names match ignoring spaces / upper-lower case), not shared with other PCs, and not lost when a new zip is unpacked over the app. Nothing is written to Excel or `config.toml`.
+- If the group's profile is not the one open in Database Connector, Connector **switches the profile for you** (same as choosing it in its drop-down: the open connection is closed, status *Not Connected*) — then press Connect yourself. It does not switch while it is busy running something. Switching also loads that profile's saved SQL into Connector's main SQL editor, so any unsaved SQL typed there is replaced (the same as switching by hand): save it first.
+- Planning Progress only reads `script_groups.json` (profile, group name and number of scripts — never the SQL) and never searches for the exe itself.
+
+**Older way, still supported:** a `[[connector.mapping]]` in `config.toml` selects one script, as in Round 22. It is used only for an application that has no group chosen in the app; once a group is chosen (OK / Change group), the app choice wins. Fictional example:
 
 ```toml
 [connector]
-# Database Connector .exe on this PC (optional). Not set or not found: open Database Connector yourself, then press the button again.
+# Database Connector .exe on this PC (optional; a path chosen with Browse... wins). Not set or not found: open Database Connector yourself, then press the button again.
 connector_path = "%LOCALAPPDATA%/Programs/DatabaseConnector/DatabaseConnector.exe"
 
 # One block per application. The same mapping is used by every project.
@@ -380,7 +389,7 @@ group_name   = "UAT Checks"
 script_name  = "Check App-A"
 ```
 
-- A group or script renamed in Database Connector (or an application renamed in Excel) needs the mapping fixed here.
-- The application must be listed once; a listed application with an empty profile/group/script keeps the button disabled.
-- No password or connection details go here or to Database Connector; only the three names are sent, over a local pipe that only accepts Database Connector running as your own Windows user. The app log gets one line per press (request id + result).
+- A group or script renamed in Database Connector (or an application renamed in Excel) needs the mapping fixed here (or use Change group).
+- The application must be listed once; a listed application with an empty profile/group/script counts as not mapped (the button then opens the group dialog).
+- No password or connection details go here or to Database Connector; only the names are sent, over a local pipe that only accepts Database Connector running as your own Windows user. The app log gets one line per press (request id + result).
 - `connector_path` must be an `.exe`; Planning Progress never searches for it.

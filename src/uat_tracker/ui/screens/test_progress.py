@@ -12,11 +12,14 @@ from ...services import auth
 from ...excel.sheets import TEST_PROGRESS
 from ...parsing.dates import fmt
 from ...services import views
-from ...services.connector_handoff import (HandoffResult, HandoffTarget, Outcome, default_transport,
-                                           hand_off, message_key, target_for)
+from ...services.connector_handoff import (HandoffResult, HandoffTarget, Outcome, choose_target,
+                                           connector_exe_path, default_transport, hand_off, lookup_key,
+                                           message_key)
+from ...storage.app_db import CONNECTOR_PATH_KEY, AppDb
 from ...services.attachments import (AttachmentFolderUnavailable, BatchUploadResult, destination_folder,
                                      upload_many)
 from ...services.project_template import FORM_FILENAME, FormIsProjectFile, export_blank_form
+from ..connector_dialog import GroupPickerDialog, first_line
 from ..dialogs import AddApplicationDialog, UpdateDialog, error, info
 from ..i18n import t
 from ..worker import run_in_worker
@@ -52,6 +55,14 @@ class TestProgressScreen(Screen):
         top.addWidget(self.up_btn)
         top.addWidget(self.upd_btn)
         self.lay.addLayout(top)
+        conn_row = QHBoxLayout()                      # Round 23: which group the selected row opens
+        self.conn_info = label("", "muted")
+        self.conn_change_btn = button("")             # Change group
+        self.conn_change_btn.clicked.connect(self._change_group)
+        conn_row.addWidget(self.conn_info)
+        conn_row.addWidget(self.conn_change_btn)
+        conn_row.addStretch(1)
+        self.lay.addLayout(conn_row)
         self.summary = QHBoxLayout()
         self.summary.setSpacing(16)
         self.lay.addLayout(self.summary)
@@ -81,6 +92,7 @@ class TestProgressScreen(Screen):
         self.add_btn.setVisible(self.ctx.can(auth.ADD_APP))
         self.form_btn.setText(t("tp.form"))
         self.conn_btn.setText(t("tp.connector"))
+        self.conn_change_btn.setText(t("tp.conn_change"))
         self.up_btn.setText(t("tp.upload"))
         self.upd_btn.setText(t("tp.update"))
         s, rows = views.test_progress(self.ctx.cfg, self.ctx.repo, self.ctx.as_of, self.flt, self.ctx.search)
@@ -212,7 +224,7 @@ class TestProgressScreen(Screen):
             self.selected = self.table.item(items[0].row(), 0).data(Qt.UserRole)
         self._update_conn_btn()
 
-    # ------------------------------------------------------------------ Database Connector handoff (Round 22)
+    # ------------------------------------------------------------------ Database Connector handoff (Round 22/23)
     def _selected_row_id(self) -> str | None:
         """The row selected in the table right now (self.selected survives refresh / filters)."""
         items = self.table.selectedItems()
@@ -221,35 +233,91 @@ class TestProgressScreen(Screen):
         cell = self.table.item(items[0].row(), 0)
         return cell.data(Qt.UserRole) if cell is not None else None
 
-    def _connector_target(self) -> tuple[HandoffTarget | None, str]:
-        """(target, tooltip) for the selected row; target None = no row / no complete mapping."""
+    def _appdb(self) -> AppDb | None:
+        """app.db of this PC (always there in the real program; None = headless / old tests -> Round 22 rules)."""
+        return getattr(getattr(self.ctx, "app", None), "appdb", None)
+
+    def _connector_state(self) -> tuple[str | None, HandoffTarget | None, str]:
+        """(application of the selected row or None, target, source 'app_db' | 'config' | '')."""
         item_id = self._selected_row_id()
-        if not item_id:
-            return None, t("tp.select")
-        application = (getattr(self, "_items", {}).get(item_id) or {}).get("application")
-        target = target_for(self.ctx.cfg.connector, application)
-        if target is None:
-            app = str(application or "").strip().splitlines()
-            return None, t("tp.connector_no_map", app=app[0] if app else item_id)
-        return target, t("tp.connector_tip", script=target.script_name, group=target.group_name,
-                         profile=target.profile_name)
+        application = (getattr(self, "_items", {}).get(item_id) or {}).get("application") if item_id else None
+        if not lookup_key(application):
+            return None, None, ""
+        appdb = self._appdb()
+        stored = appdb.connector_group(lookup_key(application)) if appdb is not None else None
+        target, source = choose_target(stored, self.ctx.cfg.connector, application)
+        return application, target, source
 
     def _update_conn_btn(self) -> None:
-        target, tip = self._connector_target()
-        self.conn_btn.setEnabled(target is not None and not self._conn_running)
+        """Button enabled for any selected application, every role (AC-G19); info line + Change group."""
+        application, target, source = self._connector_state()
+        has_db = self._appdb() is not None
+        if application is None:
+            self.conn_btn.setEnabled(False)
+            self.conn_btn.setToolTip(t("tp.select"))
+            self.conn_info.setText("")
+            self.conn_change_btn.setEnabled(False)
+            return
+        app = first_line(application)
+        if source == "app_db":
+            line = t("tp.conn_line_group", app=app, group=target.group_name, profile=target.profile_name)
+            tip = t("tp.connector_tip_group", group=target.group_name, profile=target.profile_name)
+        elif source == "config":
+            line = t("tp.conn_line_config", app=app, group=target.group_name, script=target.script_name,
+                     profile=target.profile_name)
+            tip = t("tp.connector_tip", script=target.script_name, group=target.group_name,
+                    profile=target.profile_name)
+        else:
+            line, tip = t("tp.conn_line_none", app=app), t("tp.connector_no_map", app=app)
+        self.conn_btn.setEnabled(not self._conn_running and (has_db or target is not None))
         self.conn_btn.setToolTip(tip)
+        self.conn_info.setText(line)
+        self.conn_change_btn.setEnabled(has_db and not self._conn_running)
 
     def _open_connector(self) -> None:
-        """Ask Database Connector to select the mapped script. Never runs it; changes no project data."""
+        """Send the saved group (or the config.toml script); no mapping yet -> choose a group first.
+        Never runs anything in Connector; changes no project data."""
         if self._conn_running:
             return
-        target, _ = self._connector_target()
-        if target is None:
+        application, target, _ = self._connector_state()
+        if application is None:
             return
+        if target is not None:
+            self._send(target)
+        elif self._appdb() is not None:
+            self._pick_and_send(application, current=None)
+
+    def _change_group(self) -> None:
+        """Choose another group: OK saves it and opens Connector at the new group (AC-G26)."""
+        if self._conn_running or self._appdb() is None:
+            return
+        application, target, _ = self._connector_state()
+        if application is None:
+            return
+        current = (target.profile_name, target.group_name) if target is not None else None
+        self._pick_and_send(application, current)
+
+    def _pick_and_send(self, application: str, current: tuple[str, str] | None) -> None:
+        """Group picker; Cancel (or nothing chosen) writes nothing and sends nothing."""
+        appdb = self._appdb()
+        dlg = GroupPickerDialog(appdb, self.ctx.cfg.connector, application, current, self)
+        if not dlg.exec():
+            return
+        group = dlg.selected()
+        if group is None:
+            return
+        appdb.set_connector_group(lookup_key(application), group.profile_name, group.group_name)
+        self._update_conn_btn()
+        self._send(HandoffTarget(group.profile_name, group.group_name))
+
+    def _send(self, target: HandoffTarget) -> None:
+        """One request in a worker; the exe path is the same one the picker reads groups from (AC-G6)."""
         self._conn_running = True
         self._conn_target = target
         self._update_conn_btn()
-        path = self.ctx.cfg.connector.connector_path
+        appdb = self._appdb()
+        path = connector_exe_path(appdb.get_setting(CONNECTOR_PATH_KEY) if appdb is not None else None,
+                                  self.ctx.cfg.connector)
         try:
             run_in_worker(self, t("conn.working"), lambda: hand_off(target, path, transport=default_transport()),
                           self._connector_done, self._connector_failed, name="connector")
@@ -258,7 +326,8 @@ class TestProgressScreen(Screen):
 
     def _connector_message(self, outcome: Outcome) -> str:
         tg = self._conn_target
-        return t(message_key(outcome), profile=tg.profile_name, group=tg.group_name, script=tg.script_name)
+        return t(message_key(outcome, tg.group_only), profile=tg.profile_name, group=tg.group_name,
+                 script=tg.script_name or "")
 
     def _connector_done(self, res: HandoffResult) -> None:
         self._conn_running = False

@@ -63,6 +63,7 @@ class MainWindow(QMainWindow):
         self.ctx = ctx
         ctx.navigate = self.navigate
         ctx.refresh_all = self.refresh_current
+        ctx.restart_sync = self.restart_sync
         self.setWindowTitle(f"Planning Progress - {ctx.cfg.project_name}" if ctx.cfg.project_name
                             else "Planning Progress")
         self.resize(1440, 900)
@@ -189,15 +190,30 @@ class MainWindow(QMainWindow):
         self.current = "dashboard"
         self._audit_seen = ctx.repo.max_audit_id()
         self.sync_thread, self._owns_sync = sync_thread, False
-        if sync_thread is None and start_sync and ctx.cfg.excel_path is not None:
-            self.sync_thread, self._owns_sync = SyncThread(ctx.cfg), True
-            self.sync_thread.start()
+        self._can_own_sync = sync_thread is None and start_sync     # single-file mode: this window runs the sync
+        self._start_own_sync()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(2000)
         self.retranslate()
         self.navigate("dashboard")
         self.search.setFocus()
+
+    def _start_own_sync(self) -> None:
+        if self._can_own_sync and self.ctx.cfg.excel_path is not None:
+            self.sync_thread, self._owns_sync = SyncThread(self.ctx.cfg), True
+            self.sync_thread.start()
+
+    def restart_sync(self) -> None:
+        """Single-file mode (B2): after the Excel path changed in Settings, a new SyncThread reads, writes and
+        watches the new file. Does nothing when the app controller owns the sync."""
+        if not self._can_own_sync:
+            return
+        if self.sync_thread is not None:
+            self.sync_thread.stop()
+            self.sync_thread, self._owns_sync = None, False
+        self._start_own_sync()
+        self._status()
 
     # ------------------------------------------------------------------ navigation
     def navigate(self, key: str, **kw):

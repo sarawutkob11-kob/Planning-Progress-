@@ -2,77 +2,7 @@
 
 > รอบถัดไปให้เพิ่ม section ใหม่ต่อท้าย ห้ามเขียนทับ section เดิม
 > งานที่เสร็จแล้วถูกตัดออกเพื่อลด token — Connector handoff (Round 22 + discovery, T71–T84): `git show 798bdcb:docs/design.md` (คงไว้เฉพาะ section "Live contract — Database Connector handoff" ท้ายไฟล์)
-
----
-
-# 2026-11-25 — หน้าตาใหม่ของเมล Weekly Report และชื่อสถานะ "มีความเสี่ยงล่าช้า"
-
-อ้างอิง: `docs/spec.md` section 2026-11-25 (R1-R16, AC-1 ถึง AC-23)
-
-## ภาพรวมแนวทาง
-1. **ชื่อสถานะ** แก้ที่ตาราง label จุดเดียว (`LABEL_TH` / `LABEL_EN` ใน `traffic_light.py`) ทุกที่ที่อ่านตารางนี้ (i18n, alerts, weekly, `daily_job` ที่เขียน Excel) เปลี่ยนตามเอง ส่วนที่เป็นข้อความตายตัว (template JSON, README, คอมเมนต์) แก้ตรงตัว
-2. **ข้อมูลรายงาน** `weekly_data.build_data` ยังเป็นที่เดียวที่คำนวณตัวเลข เพิ่มเฉพาะข้อมูลที่หน้าใหม่ต้องใช้ (จำนวนวันที่เลยกำหนดของแอปล่าช้า, รายการแอปข้อมูลไม่ครบ, ช่วง 7 วัน)
-3. **หน้าเมล** เขียน `weekly_report.render` ใหม่เป็น HTML แบบ table + inline style ตามแบบที่อนุมัติ แยกเป็นฟังก์ชันย่อยทีละส่วน เหตุผลภาษาไทยสร้างใน `weekly_report` จากตัวเลขใน data (ไม่แตะ `Light.reason`)
-4. **เรื่องภายใน** `render` ไม่รับข้อความ AI error / notes อีกต่อไป เรื่องผู้รับไปแสดงในหน้า preview และแจ้ง PMO ผ่าน `alert_pmo`
-
-เหตุผล: ใช้กลไกเดิมให้มากที่สุด (label เดียว, `alert_pmo`, `_queue_traffic_lights` ที่เขียนทับคำเก่าอยู่แล้ว) ไฟล์ที่แก้มีน้อย และ logic ทุกส่วนทดสอบด้วย pytest ได้โดยไม่ต้องใช้ Qt
-
-## ไฟล์ที่แก้
-
-| ไฟล์ | สิ่งที่เปลี่ยน |
-|---|---|
-| `services/traffic_light.py` | `LABEL_EN[AMBER] = "At risk of delay"`, `LABEL_TH[AMBER] = "มีความเสี่ยงล่าช้า"`; เพิ่ม `missing_fields(rec)` และให้ `compute` ใช้ (ข้อความ `reason` เหมือนเดิมทุกตัวอักษร) |
-| `ui/i18n.py` | แก้คอมเมนต์; เพิ่ม key `wk.invalid` |
-| `alerts/templates.py` | ไม่แก้โค้ด (`COLOR_TH` อ่านจาก label) |
-| `services/daily_job.py` | แก้ docstring ของ `_queue_traffic_lights` เท่านั้น |
-| `resources/project_template.json` | dropdown, conditional format และค่าตัวอย่าง "At risk" -> "At risk of delay" |
-| `README.md` | ส่วนสถานะ Traffic Light, R3, Dashboard และ Weekly report ให้ตรงคำใหม่และช่วง 7 วัน |
-| `services/weekly_data.py` | `days_ahead` default 7; key `due_next_2_weeks` -> `due_next_7_days`; ใน `delayed_or_at_risk` เพิ่ม `days_late` (กรณี overdue); เพิ่ม key `missing_data: list[{"id","app","fields"}]`; คง `review_queue` ไว้ใน data (ไม่แสดงในเมล) |
-| `services/weekly_report.py` | `render(data, ai)` เขียนใหม่; `_reason_th`; ลบ `_KIND`, `_h`, `_table`, `_ai_html` เดิม; `generate` ไม่ส่ง notes เข้า render; `run_weekly` เพิ่ม `alert_pmo` เรื่องอีเมลไม่ถูกต้อง; เพิ่ม `preview_notes(r)` |
-| `ui/weekly.py` | `WeeklyPreviewDialog` แสดงบรรทัดจาก `preview_notes(r)` ใต้บรรทัด AI |
-| `tests/test_status_labels.py`, `tests/test_weekly.py` | แก้ assertion ที่อ้างคำ/หน้าเดิม และเพิ่ม test ตาม AC |
-
-## Interface สำคัญ
-
-```python
-# services/traffic_light.py
-def missing_fields(rec: dict) -> list[str]:
-    """Blank required fields: 'Total TC', 'Planned Start', 'Planned Finish' (this order)."""
-
-# services/weekly_report.py
-def render(data: dict, ai: dict | None) -> tuple[str, str]:
-    """(subject, html). Lays out numbers from build_data only; no calculation here."""
-
-def _reason_th(a: dict, threshold: str) -> str:
-    """Thai one-line reason for one row of data['delayed_or_at_risk'] (R8)."""
-
-def preview_notes(r: dict) -> list[str]:
-    """Lines for the preview dialog: invalid recipients (from r['invalid_recipients'])."""
-```
-
-### ส่วนของ `render` (ลำดับตามแบบ)
-`_header`, `_summary_line`, `_ai_block` (เมื่อ `ai` ไม่ใช่ None), `_kpis`, `_status_bar`, `_watch_list`, `_overdue_plan`, `_defects`, `_due_week`, `_other`, `_footer` แต่ละตัวคืน `<tr>...</tr>` ของตารางหลักกว้าง 640px หัวข้อใช้ `_heading(th, en)` ตัวเดียว (บรรทัดไทยตัวหนา + บรรทัดอังกฤษเล็กสีเทา)
-
-### `_reason_th` แยกกรณีจากข้อมูลที่มีอยู่
-| เงื่อนไข (`reason_kind`, สถานะ, `fail`) | ข้อความ |
-|---|---|
-| `overdue` | เลยวันจบตามแผน ({planned_finish}) มา {days_late} วัน และยังไม่เสร็จ |
-| `fail_rate` + ล่าช้า | Fail {pct_fail} เกินเกณฑ์ {threshold} |
-| `fail_rate` + มีความเสี่ยงล่าช้า | มี Fail {fail} เคส ({pct_fail}) แต่ยังไม่เกินเกณฑ์ {threshold} |
-| `time` + `fail == 0` | ทดสอบได้ {pct_exec} แต่เวลาผ่านไปแล้ว {pct_time} |
-| `time` + `fail >= 1` | ทดสอบได้ {pct_exec} แต่เวลาผ่านไปแล้ว {pct_time} · มี Fail {fail} เคส ({pct_fail}) แต่ยังไม่เกินเกณฑ์ {threshold} |
-
-แอปข้อมูลไม่ครบมาจาก `data["missing_data"]`: "ยังไม่ได้กรอก " + ", ".join(fields)
-
-## Data model / schema
-ไม่เปลี่ยน schema ของ DB ค่า internal (Red/Amber/Green) คงเดิม `weekly_report.data_json` ของรายงานใหม่มี key ใหม่ตามตาราง รายงานเก่าไม่แปลง
-
-## ความเสี่ยงและผลกระทบ
-- **ข้อมูลที่ส่งให้ AI เปลี่ยนเล็กน้อย** `weekly_ai` ส่ง `data` ทั้งก้อน key ที่เปลี่ยนชื่อหรือเพิ่ม และคำ "At risk of delay" จะไปถึง AI ด้วย prompt ไม่ได้อ้างชื่อ key (ตรวจแล้ว) จึงไม่แก้ prompt
-- **ไฟล์ Excel เดิม** ได้ "At risk of delay" แต่ dropdown และ conditional format เดิมยังเป็น "At risk" (ผู้ใช้รับทราบแล้วตาม spec)
-- **คอลัมน์ Traffic Light ใน Excel** คำยาวขึ้น อาจตัดคำในไฟล์เดิม ไม่แก้ความกว้างคอลัมน์ (นอก spec)
-- **Test ฝั่ง Qt** การแก้ `ui/weekly.py` เป็นแค่เพิ่ม label จาก `preview_notes` logic ทดสอบที่ `preview_notes` ส่วน `tests/test_ui.py` ต้องรันบน Windows ที่มี PySide6
-- **Outlook** HTML ใช้ table + inline style ควรส่ง dry-run จริงหนึ่งครั้งหลัง test ผ่าน เพื่อดูหน้าตาใน Outlook
+> งานที่เสร็จแล้วถูกตัดออก (11-Dec-2026) — Weekly Report mail, blank form, cross-tenant link, optional excel_path, short config, Status dropdown, date window: `git show 15a97aa:docs/design.md`
 
 ---
 
@@ -207,94 +137,6 @@ class SettingsScreen:
 - **ผู้ลบเสียสิทธิ์ manager** ถ้าโปรเจกต์ที่ลบเป็นที่เดียวที่เป็น Admin/PMO หลัง `refresh_all` ปุ่มต่างๆ จะหาย (พฤติกรรมตาม spec)
 - **zip ใหญ่** ถ้า `backups/` ในโฟลเดอร์มี workbook backup มาก การลบใช้เวลานาน (รันใน worker แล้ว)
 - **`[sync] backup_dir` ภายนอก** ไม่ถูกแตะ (A8) เพราะ service ทำงานเฉพาะ `projects/<id>/`
-
----
-
-# 2026-11-25 — ดาวน์โหลดฟอร์ม Excel Progress เปล่า (Download blank form)
-
-อ้างอิง: `docs/spec.md` section "2026-11-25 — ดาวน์โหลดฟอร์ม Excel Progress เปล่า" (D1-D8, AC-1 ถึง AC-17)
-
-ผู้ใช้อนุมัติตามข้อเสนอทุกข้อ (C1-C5): Q1 ปุ่มอยู่ top bar หน้า Test Progress; Q2 ป้องกันเฉพาะไฟล์ Excel ของโปรเจกต์ปัจจุบัน; Q3 ชื่อเริ่มต้น `Planning Progress Form.xlsx`; Q4 ไม่เปิดไฟล์/โฟลเดอร์ แสดงแค่ข้อความพร้อม path; Q5 คง App ID ที่ซ่อนและ Report By Email / CC Email ไว้ (ผลเหมือน `create_workbook()`) **รอบนี้ผู้ใช้สั่งไม่เขียน test (ข้าม qa-tester)**
-
-## ภาพรวมแนวทาง
-1. **แยกส่วนสร้าง workbook** ใน `services/project_template.py` ออกจาก `create_workbook()` เป็น `_build_workbook() -> openpyxl.Workbook` (ย้ายโค้ดบรรทัด `tpl = template()` ถึงจบ loop sheet มาทั้งก้อน ไม่แก้ logic) `create_workbook()` เรียก helper นี้ ส่วนตรวจ `FileExistsError`, `mkdir`, temp `.creating.xlsx` และ `replace` คงเดิมทุกบรรทัด (AC-4)
-2. **ฟังก์ชันใหม่ในไฟล์เดียวกัน** `export_blank_form(dest, project_excel)` ใช้ `_build_workbook()` ตัวเดียวกัน จึงได้ไฟล์เหมือน `create_workbook()` ทุกประการโดยอัตโนมัติ (AC-1, AC-2, AC-3, Q5) ไม่มี template แยก
-3. **เขียนแบบปลอดภัย** save ลง temp ในโฟลเดอร์ปลายทาง (`tempfile.mkstemp(dir=dest.parent, prefix=".~form-", suffix=".xlsx")` ชื่อไม่ชนกัน) แล้ว `os.replace(tmp, dest)` ถ้า error ใดๆ ลบ temp ใน `except` แล้ว raise ต่อ (AC-5, AC-6)
-4. **ปฏิเสธไฟล์ของโปรเจกต์** เทียบ path ก่อนสร้างอะไรทั้งสิ้น ด้วย `os.path.normcase(str(Path(p).resolve()))` (resolve จัดการ relative / `..`, normcase ทำให้ไม่สนตัวพิมพ์บน Windows) ตรงกัน -> raise `FormIsProjectFile` (AC-7)
-5. **UI** ปุ่มใหม่ใน top bar หน้า Test Progress ก่อนปุ่ม Upload ใช้ `QFileDialog.getSaveFileName` แบบหน้า History และ `info` / `error` จาก `ui/dialogs.py` ไม่ใช้ worker thread (D7)
-
-เหตุผล: ใช้ template และโค้ดสร้าง workbook ชุดเดียว (ไม่มีโอกาสหน้าตาสองไฟล์เพี้ยนกัน) service อยู่ที่เดียวกับ `create_workbook` ไม่แตะ DB / COM / auth (D5, D6) แก้ 3 ไฟล์ source เท่านั้น
-
-## ไฟล์ที่แก้
-
-| ไฟล์ | สิ่งที่เปลี่ยน |
-|---|---|
-| `services/project_template.py` | เพิ่ม `_build_workbook()`, `FormIsProjectFile`, `_same_file()`, `export_blank_form()`; `create_workbook()` เรียก `_build_workbook()` (พฤติกรรมเดิม); เพิ่มบรรทัดใน docstring module |
-| `ui/screens/test_progress.py` | `self.form_btn` ใน top bar (ก่อน `self.up_btn`), ตั้งข้อความใน `refresh()`, method `_download_form()` |
-| `ui/i18n.py` | key `tp.form`, `tp.form_saved`, `tp.form_is_project`, `tp.form_failed` (EN, TH) ตามตาราง D8 ของ spec |
-
-## Interface สำคัญ
-
-```python
-# services/project_template.py
-FORM_FILENAME = "Planning Progress Form.xlsx"     # default name in the save dialog (Q3)
-
-
-class FormIsProjectFile(ValueError):
-    """The chosen path is the current project's Excel file (D4). Nothing was written."""
-
-
-def _build_workbook() -> openpyxl.Workbook:
-    """Blank workbook from template(): 3 sheets, headers, styles, validations, cond formats, legend. Not saved."""
-
-
-def _same_file(a: Path, b: Path) -> bool:
-    """True when a and b point to the same path: resolve() + os.path.normcase (case-insensitive on Windows)."""
-
-
-def create_workbook(path: Path) -> Path:
-    """Unchanged behaviour: FileExistsError if path exists; temp '<stem>.creating.xlsx' then replace."""
-
-
-def export_blank_form(dest: Path, project_excel: Path | None) -> Path:
-    """Save a blank form at dest, overwriting an existing file (the save dialog already asked). Returns dest.
-
-    Raises FormIsProjectFile when dest is project_excel (checked first; nothing written, no temp file).
-    Raises OSError (e.g. PermissionError) when it cannot be saved; the old dest is untouched, the temp is removed.
-    """
-```
-
-### ลำดับใน `export_blank_form`
-1. `dest = Path(dest)`; ถ้า `project_excel` ไม่ใช่ None และ `_same_file(dest, project_excel)` -> `raise FormIsProjectFile(str(dest))`
-2. `wb = _build_workbook()`
-3. `fd, name = tempfile.mkstemp(dir=dest.parent, prefix=".~form-", suffix=".xlsx")`; `os.close(fd)`; `tmp = Path(name)` (ถ้า `mkstemp` เองล้มเหลวเพราะโฟลเดอร์เขียนไม่ได้ -> `OSError` ส่งออกไป ไม่มี temp ค้าง)
-4. `try: wb.save(tmp); os.replace(tmp, dest)` / `except BaseException: tmp.unlink(missing_ok=True)` (ห่อด้วย `try` กัน error ตอนลบ) แล้ว `raise`
-5. `return dest`
-
-ไม่สร้างโฟลเดอร์ปลายทาง (dialog เลือกโฟลเดอร์ที่มีอยู่แล้ว) ไม่เติมนามสกุลใน service (UI ทำ)
-
-### UI (`ui/screens/test_progress.py`)
-- `__init__`: `self.form_btn = button("")`; `self.form_btn.clicked.connect(self._download_form)`; `top.addWidget(self.form_btn)` ก่อน `top.addWidget(self.up_btn)` ไม่ซ่อนตาม role (D6, AC-9)
-- `refresh()`: `self.form_btn.setText(t("tp.form"))`
-- `_download_form()`:
-  1. `path, _ = QFileDialog.getSaveFileName(self, t("tp.form"), FORM_FILENAME, "Excel (*.xlsx)")`; `if not path: return` (AC-10, AC-13)
-  2. `if not path.lower().endswith(".xlsx"): path += ".xlsx"` (AC-12)
-  3. `try: out = export_blank_form(Path(path), self.ctx.cfg.excel_path)`
-     - `except FormIsProjectFile: error(self, t("tp.form_is_project")); return` (AC-14)
-     - `except OSError: error(self, t("tp.form_failed", p=path)); return` (AC-15)
-  4. `info(self, t("tp.form_saved", p=str(out)))` ไม่เปิดไฟล์ / โฟลเดอร์ (AC-11, Q4)
-
-  หมายเหตุ: ถ้าเติม `.xlsx` เอง Qt จะไม่ได้ถามยืนยันเขียนทับสำหรับชื่อใหม่นั้น (ยอมรับตาม spec D7 ที่ให้เติมนามสกุล)
-
-## Data model / schema
-ไม่เปลี่ยน ไม่แตะ tracker.db / app.db / config (D5, AC-8)
-
-## ความเสี่ยงและผลกระทบ
-- **refactor `create_workbook`** เป็นการย้ายโค้ดล้วน ถ้าย้ายพลาดจะกระทบการสร้างโปรเจกต์ใหม่ (`services/projects.py`) ต้องคงส่วน `FileExistsError` / `.creating.xlsx` / `replace` ไว้ใน `create_workbook` ตามเดิม
-- **ไม่มี test รอบนี้** (ผู้ใช้สั่ง) AC ทั้งหมดไม่ได้ถูกยืนยันด้วย pytest ใหม่ และ AC-17 ไม่ได้ถูกตรวจโดย qa-tester แนะนำให้ developer รัน `pytest -q` ชุดเดิมหลัง T29 อย่างน้อยหนึ่งครั้ง (เพื่อยืนยันว่า refactor ไม่ทำ test เดิมพัง) และให้ผู้ใช้ลองกดปุ่มเองหนึ่งครั้ง
-- **OneDrive / antivirus** อาจล็อกไฟล์ temp ชั่วขณะทำให้ `os.replace` ล้มเหลวเป็น `PermissionError` -> ผู้ใช้เห็น `tp.form_failed` และลองใหม่ได้ ไฟล์เดิมไม่เสีย
-- **ป้องกันเฉพาะโปรเจกต์ปัจจุบัน** (Q2) ถ้าผู้ใช้เลือกไฟล์ Excel ของโปรเจกต์อื่น จะถูกเขียนทับได้ (หลังยืนยันใน dialog) ตามที่ผู้ใช้ตัดสิน
-- **`.ctx.cfg.excel_path`** ถ้าหน้า Test Progress เปิดได้ แปลว่ามี cfg ของโปรเจกต์อยู่แล้ว ไม่ต้องจัดการกรณี None ใน UI (service รับ None ได้อยู่แล้ว)
 
 ---
 
@@ -484,797 +326,6 @@ key ทั้ง 12 ตัวในตาราง E-15 ของ spec (`proj.im
 
 ---
 
-# 2026-12-04 — ลิงก์ SharePoint ของอีกองค์กร (cross-tenant) -> error `link_other_org`
-
-อ้างอิง: `docs/spec.md` section "2026-12-04 — Change request: ลิงก์ SharePoint ของอีกองค์กร" (X-1 ถึง X-5, AC-X1 ถึง AC-X13) ผู้ใช้ตอบ **Q1: ใช้กติกา X-1 (label แรก) กับทุก host** ไม่มีกรณี "ไม่รู้ tenant"
-
-## ภาพรวมแนวทาง
-1. **ตัดสินที่จุดเดียว** เปลี่ยนเฉพาะจุดที่ `resolve_link` raise `link_not_synced` (ไม่มี library match) ตรวจต่อว่า "มี library อย่างน้อย 1 อัน และ tenant ของลิงก์ไม่อยู่ใน tenant ของ library ใดเลย" -> `AttachmentDirError("link_other_org", ...)` ไม่เช่นนั้น `link_not_synced` เดิม `resolve_file_link` เรียก `resolve_link` อยู่แล้ว (ข้อ 6 ของลำดับเดิม) จึงได้กติกาเดียวกันอัตโนมัติ ลำดับตรวจ `link_invalid` / `link_sharing` / `link_not_xlsx` อยู่ก่อนข้อนี้ทั้งหมด (AC-X8 ไม่ต้องทำอะไรเพิ่ม) `resolve_attachment_link` / `set_attachment_link` / `resolve_excel_link` / `import_project_link` / `relink_link` ส่ง exception ผ่านโดยไม่แตะ (AC-X9 ไม่มีอะไรถูกบันทึกเพราะ error เกิดก่อนเขียน)
-2. **ส่ง org ผ่าน attribute ที่มีค่า default** `AttachmentDirError` และ `ExcelLinkError` รับ keyword-only `org: str = ""`, `orgs: str = ""` เพิ่ม ทุกจุดที่สร้าง exception เดิม (positional 3 ตัว รวมใน test) ไม่ต้องแก้ code อื่นมีค่า `""`
-3. **UI ส่ง kwargs เพิ่มเสมอ** ตรวจแล้ว `t(key, **kw)` = `s.format(**kw)` (`ui/i18n.py:660`) `str.format` **ไม่ error เมื่อมี kwargs เกิน** (error เฉพาะ placeholder ที่ขาด) จึงส่ง `org=exc.org, orgs=exc.orgs` ทุกครั้งได้โดยข้อความเดิมที่มีแค่ `{p}` ไม่เปลี่ยน ไม่ต้องแยกกรณีตาม code
-
-เหตุผล: งานเล็ก แก้ 1 จุดตัดสินใน resolver + ส่งข้อมูลผ่าน exception ที่มีอยู่ ไม่มี dependency / network / schema ใหม่ ทดสอบได้ด้วย `SyncedLibrary` ปลอมเหมือน section ก่อน
-
-## ไฟล์ที่แก้
-
-| ไฟล์ | สิ่งที่เปลี่ยน |
-|---|---|
-| `services/projects.py` | `AttachmentDirError.__init__` / `ExcelLinkError.__init__` เพิ่ม `*, org: str = "", orgs: str = ""` เก็บเป็น `self.org` / `self.orgs`; docstring ของ `ExcelLinkError` เพิ่ม code `link_other_org` (path = ลิงก์ที่ clean แล้ว) และ docstring `resolve_attachment_link` |
-| `services/sharepoint_link.py` | เพิ่ม `link_tenant()`; `resolve_link` ตัดสิน `link_other_org`; `_file_error` รับ `org` / `orgs` และมีข้อความ `link_other_org`; `resolve_file_link` ส่ง `exc.org` / `exc.orgs` ต่อ; บรรทัดใน docstring module |
-| `ui/projects.py` | `link_error_text` ส่ง `org=exc.org, orgs=exc.orgs` |
-| `ui/screens/settings.py` | 2 จุด (`:258` วางลิงก์โฟลเดอร์, `:287` เลือกโฟลเดอร์) เป็น `t(f"proj.att_{exc.code}", p=exc.path, org=exc.org, orgs=exc.orgs)` (จุด `:287` ไม่เคยได้ `link_other_org` แต่แก้ให้เหมือนกันเพื่อไม่ให้มีสองรูปแบบ ผลลัพธ์เดิมไม่เปลี่ยน) |
-| `ui/i18n.py` | key ใหม่ `proj.att_link_other_org` (ต่อจาก `proj.att_link_not_found`) และ `proj.xl_link_other_org` (ต่อจาก `proj.xl_link_not_synced`) EN + TH |
-
-## Interface
-
-```python
-# services/projects.py
-class AttachmentDirError(ProjectError):
-    def __init__(self, code: str, path: Path | str, message: str, *, org: str = "", orgs: str = "") -> None:
-        ...  # self.code, self.path (str), self.org, self.orgs
-
-class ExcelLinkError(ProjectError):
-    def __init__(self, code: str, path: Path | str, message: str, *, org: str = "", orgs: str = "") -> None: ...
-
-
-# services/sharepoint_link.py
-def link_tenant(host: str) -> str:
-    """Tenant of a SharePoint host (X-1): first DNS label, casefolded, '-my' suffix removed.
-    'Northwind-my.SharePoint.com' -> 'northwind'. Any host (Q1); '' for an empty host."""
-
-def resolve_link(link: str, libraries: list[SyncedLibrary] | None = None) -> Path:
-    """... Raises AttachmentDirError (link_invalid / link_sharing / link_not_synced / link_other_org)."""
-
-def _file_error(code: str, text: str, org: str = "", orgs: str = "") -> ExcelLinkError: ...
-```
-
-### `link_tenant`
-`label = host.strip().casefold().split(".")[0]`; ถ้า `label.endswith("-my")` -> `label[:-3]`; คืน `label` (AC-X1) ไม่ใช้ `str.removesuffix` ก็ได้ (ผลเหมือนกัน)
-
-### การเปลี่ยนใน `resolve_link`
-1. `libs = synced_libraries() if libraries is None else libraries` **ก่อน** loop (เดิมเรียกใน `for` ตรง ๆ ตอนนี้ต้องใช้ list ซ้ำหลัง loop ห้ามเรียก `synced_libraries()` สองครั้ง)
-2. loop จับคู่เดิมทุกตัวอักษร
-3. `best is None`:
-   - `text = clean_link(link)`; `org = link_tenant(host)`
-   - `lib_orgs = sorted({link_tenant(_namespace(lib)[0]) for lib in libs} - {""})`
-   - `if lib_orgs and org not in lib_orgs:` -> `raise AttachmentDirError("link_other_org", text, f"The link is in another organisation's SharePoint ({org}); OneDrive on this PC syncs only {orgs}: {text}", org=org, orgs=", ".join(lib_orgs))` (AC-X2..X4)
-   - ไม่เช่นนั้น `raise AttachmentDirError("link_not_synced", ...)` บรรทัดเดิม (AC-X5 tenant เดียวกัน, AC-X6 ไม่มี library)
-   - หมายเหตุ: `lib_orgs` ว่างเมื่อ library ทุกตัวไม่มี host (registry เสีย) -> ถือว่าไม่มี library -> `link_not_synced` (เข้ากับ X-2 "ไม่มี library sync เลย")
-
-### การเปลี่ยนใน `_file_error` / `resolve_file_link`
-- `_file_error(code, text, org="", orgs="")`: เพิ่ม `"link_other_org": f"The link is in another organisation's SharePoint ({org}); OneDrive on this PC syncs only {orgs}: {text}"` ใน `messages`; `return ExcelLinkError(code, text, ..., org=org, orgs=orgs)`
-- `except` ตัวสุดท้ายของ `resolve_file_link` (หลัง `resolve_link`) -> `raise _file_error(exc.code, text, exc.org, exc.orgs) from exc` (`path` = ลิงก์ที่ clean แล้ว เหมือน code อื่น AC-X2) `except` ตัวแรก (จาก `link_location`) ไม่ต้องแก้
-- **ห้าม**เขียน literal `_file_error("link_other_org"` หรือ `ExcelLinkError("link_other_org"` ใน source: code นี้ไหลผ่าน `exc.code` เท่านั้น (ดูความเสี่ยงเรื่อง `test_qa_every_excel_link_code_raised_in_source_has_key`)
-
-### UI (X-4)
-- `link_error_text(exc)` -> `t(f"proj.xl_{exc.code}", p=exc.path, org=exc.org, orgs=exc.orgs)` ครอบคลุมทุก flow ที่ใช้อยู่แล้ว (import จากลิงก์ `:159`, `:169`, relink จากลิงก์ `:232`, `:251` ใน worker) ทุกจุดอยู่ก่อน `confirm` หรือเป็น `failed` ของ worker -> `confirm` ไม่ถูกเรียก (AC-X10)
-- Settings `:258` / `:287` ตามตาราง flow วางลิงก์โฟลเดอร์ใช้ `proj.att_link_other_org` (AC-X10)
-
-### i18n (X-5)
-placeholder `{p}`, `{org}`, `{orgs}` ครบทั้ง EN / TH (AC-X11) ต้องมี `Add an account` ทั้งสองภาษา; xl อ้างชื่อปุ่มด้วยค่าจริงของ `proj.import` / `proj.relink` (EN `"Import Excel"` / `"Relink file…"`, TH `"นำเข้าไฟล์ Excel"` / `"เลือกไฟล์ใหม่ (Relink)…"`); att อ้าง `proj.att_choose` (EN `"Choose folder…"`, TH `"เลือกโฟลเดอร์…"`) (AC-X12) ร่างข้อความ (developer ปรับถ้อยคำได้ตราบความหมายตรง X-5):
-
-- `proj.xl_link_other_org`
-  - EN: `This link is in the SharePoint/OneDrive of another organisation ({org}):\n{p}\n\nOneDrive on this PC syncs only {orgs}. Files can't be synced across organisations, so Sync / "Add shortcut to My files" won't work.\n\nTo fix: (1) download / Save a copy of the file into your organisation's OneDrive, then use "Import Excel" / "Relink file…" and share that file with the other team so they can edit it; (2) ask the owner to move the file to a place your organisation syncs; (3) if you have an account in that organisation, add it in OneDrive (Settings > Account > Add an account), then Sync.`
-  - TH: `ลิงก์นี้อยู่ใน SharePoint/OneDrive ของอีกองค์กร ({org}):\n{p}\n\nOneDrive บนเครื่องนี้ sync ได้เฉพาะของ {orgs} และ sync ข้ามองค์กรไม่ได้ (กด Sync / "Add shortcut to My files" จะใช้ไม่ได้)\n\nวิธีแก้: (1) ดาวน์โหลด / Save a copy ไฟล์มาไว้ใน OneDrive ขององค์กรคุณ แล้วกด "นำเข้าไฟล์ Excel" / "เลือกไฟล์ใหม่ (Relink)…" และแชร์ไฟล์นั้นให้ทีมอีกฝั่งแก้ไข (2) ขอให้เจ้าของย้ายไฟล์ไปไว้ที่ที่องค์กรคุณ sync ได้ (3) ถ้ามีบัญชีขององค์กรนั้น ให้เพิ่มบัญชีใน OneDrive (Settings > Account > Add an account) แล้วกด Sync`
-- `proj.att_link_other_org` — เหมือนข้างบนแต่เป็น "โฟลเดอร์" / "folder": (1) ดาวน์โหลดไฟล์ในโฟลเดอร์มาไว้ในโฟลเดอร์ใน OneDrive ขององค์กรคุณ แล้วกด `"Choose folder…"` / `"เลือกโฟลเดอร์…"` และแชร์โฟลเดอร์นั้นให้ทีมอีกฝั่ง (2) ขอให้เจ้าของย้ายโฟลเดอร์ (3) Add an account เหมือนกัน
-
-ข้อความ `proj.xl_link_not_synced` / `proj.att_link_not_synced` ไม่แตะ (AC-X13)
-
-## Data model / schema
-ไม่เปลี่ยน
-
-## ความเสี่ยงและผลกระทบ
-- **test เดิมที่จะ fail เพราะพฤติกรรมใหม่ตาม spec (AC-X13 สั่งให้รายงานหัวหน้าก่อนแก้)** ตรวจแล้วมี 4 จุด ทั้งหมดเป็น library tenant `t` กับลิงก์ tenant `other` (หรือกลับกัน) ซึ่งตาม X-2 ต้องเป็น `link_other_org`:
-  1. `tests/test_sharepoint_link.py:183` `test_ac9_not_synced` พารามิเตอร์ library `https://other.sharepoint.com/...` + ลิงก์ `t.sharepoint.com` คาด `link_not_synced`
-  2. `tests/test_excel_link.py:520-521` `AC19_CASES` ลิงก์ `https://other.sharepoint.com/...` + library `t` คาด `link_not_synced` (กรณีนี้ถูกดึงต่อไปใช้ใน `AC31_CASES` `:1344` ของ test UI ด้วย ถ้าเปลี่ยน code เป็น `link_other_org` filter ของ AC31 จะตัดกรณีนี้ทิ้งเอง)
-  3. `tests/test_excel_link.py:675` (`ids="other-host"`) ลิงก์ `other.sharepoint.com` คาด `link_not_synced`
-  4. `tests/test_excel_link_i18n.py:104` `test_ac37_att_link_unchanged` snapshot ทุก key ที่ขึ้นต้น `proj.att_link` -> key ใหม่ `proj.att_link_other_org` (ชื่อบังคับโดย X-4) ทำให้ไม่เท่ากัน
-  ข้อเสนอ (รอหัวหน้า / ผู้ใช้อนุมัติ): ข้อ 1-3 เปลี่ยน host ของ library/ลิงก์เป็น tenant เดียวกันแต่ต่าง host (เช่น `t-my.sharepoint.com`) เพื่อคงเจตนาเดิม "host อื่นใน tenant เดียวกัน -> `link_not_synced`" หรือเปลี่ยนค่าที่คาดเป็น `link_other_org`; ข้อ 4 ให้ snapshot ไม่นับ `proj.att_link_other_org` ไม่มี test เดิมอื่นที่ชน (ตรวจ `link_not_synced` ใน `tests/` ทั้งหมดแล้ว กรณีอื่นใช้ `[]` หรือ host `t` เดียวกัน)
-- **test i18n ที่จับ literal code** `test_qa_every_excel_link_code_raised_in_source_has_key` (`tests/test_excel_link_i18n.py:230`) ค้น regex `(ExcelLinkError|_file_error)\("link_..."` แล้วบังคับว่าต้องอยู่ใน `LINK_CODES` เดิม ถ้า developer เขียน literal `link_other_org` ในสองรูปนั้น test จะ fail -> ออกแบบให้ code ไหลผ่าน `exc.code` (ดูด้านบน) ส่วน key ใน dict `messages` ไม่ชน regex
-- **การเรียก `synced_libraries()`** ต้องเก็บเป็น list ครั้งเดียว (อ่าน registry) ถ้าเรียกซ้ำผลอาจต่างกันและช้าลง test ที่ monkeypatch `synced_libraries` ด้วย lambda ไม่กระทบ
-- **false positive ข้ามองค์กร** ผู้ใช้ที่ sync แค่ OneDrive ส่วนตัว (`fabrikam-my`) แล้ววางลิงก์ site ในองค์กรตัวเอง (`fabrikam.sharepoint.com/sites/...`) ยังได้ `link_not_synced` ถูกต้องเพราะตัด `-my` แล้ว tenant เดียวกัน; vanity domain / `*.sharepoint.us` ใช้ label แรกตรงตัว (Q1) อาจได้ `link_other_org` ทั้งที่องค์กรเดียวกัน — ยอมรับตามที่ผู้ใช้ตัดสิน
-- **ผลกระทบกับส่วนเดิม** constructor ของ exception เพิ่มเฉพาะ keyword-only ที่มี default -> ทุกที่ที่สร้างแบบเดิมทำงานเหมือนเดิม; การส่ง `org` / `orgs` เกินใน `t()` ไม่เปลี่ยนข้อความเดิม
-
-## หมายเหตุ T41 — OneDrive ส่วนตัวไม่ใช่ tenant (X-6, AC-X14..X17)
-- `services/sharepoint_link.py`: เพิ่ม `is_personal_host(host) -> bool` = `host.strip().casefold().endswith("docs.live.net")`
-- `_other_org_error`: ถ้า `is_personal_host(host)` ของลิงก์ -> คืน `None` (คง `link_not_synced`); `lib_orgs` คำนวณเฉพาะ library ที่ host ไม่ใช่ personal -> ถ้ามีแค่ library ส่วนตัว `lib_orgs` ว่าง -> `link_not_synced` (AC-X14) และ `orgs` ไม่มี `d` ปน (AC-X15)
-- loop match path ใน `resolve_link` ไม่แตะ (AC-X17); `synced_libraries()` ยังเรียกครั้งเดียว; code `link_other_org` ยังไหลผ่าน `exc.code` เท่านั้น
-
----
-
-# 2026-12-04 — `[source] excel_path` ใน config.toml ไม่บังคับ
-
-อ้างอิง: `docs/spec.md` section "2026-12-04 — Change request: [source] excel_path ใน config.toml ไม่บังคับ" (S-1..S-5, AC-C1..AC-C16) ผู้ใช้ตอบ **Q1: คงหัว `[source]` ใน config.example.toml โดย `excel_path` เป็นคอมเมนต์**; **Q2: ไม่ลบช่อง Excel ของ single-file mode / `settings.excel_path` ในงานนี้**
-
-## ภาพรวมแนวทาง
-1. **`Config.excel_path: Path | None` โดยไม่ใส่ default และไม่ย้ายตำแหน่ง** field ยังเป็นตัวแรก (required) เปลี่ยนแค่ type hint -> การสร้างแบบ keyword `Config(excel_path=..., data_dir=...)` และแบบ positional ใช้ได้เหมือนเดิม ไม่มีปัญหา "non-default argument follows default argument" (ถ้าใส่ `= None` ต้องย้ายไปหลัง `data_dir` ซึ่งเปลี่ยนลำดับ positional โดยไม่จำเป็น) ทุกที่ที่สร้าง `Config` ตรวจแล้ว: source มีจุดเดียว (`load_config`) และ test ทุกจุดใช้ keyword (`tests/conftest.py:104`, `test_projects.py:48/298/314`, `test_excel_link.py:42`, `test_link_other_org.py:67`, `test_t15_template_docs.py:54`, `test_ui_relink_link.py:63`)
-2. **`load_config`** ลบ `raise ValueError(... is required)`; `excel_path = _expand(v) if (v := str(src.get("excel_path", "")).strip()) else None` -> ไม่มีบรรทัด / ไม่มี `[source]` / ค่าว่าง ได้ `None` (ไม่ใช่ `Path("")`) มีค่า -> `_expand` เดิม (AC-C1, AC-C2)
-3. **ป้องกันที่จุดใช้งาน (guard เฉพาะกรณี `None`)** ไม่เปลี่ยน flow เดิมเมื่อมีค่า (S-2) แต่ละจุดเพิ่มเงื่อนไขเดียว ไม่มี helper / exception class ใหม่ ใช้ `ProjectError` (migrate) และ `ValueError` (import / sync) ที่มีอยู่
-4. **เอกสาร** แก้ข้อความเท่านั้น
-
-เหตุผล: ในแอปจริง cfg ที่ใช้งานมาจาก `projects.project_config` ซึ่งแทน `excel_path` จาก `app.db` เสมอ (AC-C3 ผ่านอยู่แล้วโดยไม่ต้องแก้ code) จุดที่เหลือเป็น fallback / single-file mode จึงแก้แค่ guard ให้ไม่ crash และข้อความชัด
-
-## ไฟล์ที่แก้
-
-| ไฟล์ | สิ่งที่เปลี่ยน |
-|---|---|
-| `src/uat_tracker/config.py` | `Config.excel_path: Path \| None` (ตำแหน่งเดิม ไม่มี default); `load_config` ไม่บังคับ `excel_path`; `apply_overrides` ไม่เปลี่ยน logic (ถ้าไม่มี `settings.excel_path` ค่าเดิม `None` คงอยู่เอง AC-C4) |
-| `src/uat_tracker/services/migrate_multi.py` | `plan()` ถ้า DB เก่าไม่มีค่า และ `base.excel_path is None` -> `raise ProjectError(...)` ก่อนสร้าง `MigrationReport` |
-| `src/uat_tracker/services/importer.py` | `run_import`: ถ้า `source` และ `cfg.excel_path` เป็น `None` ทั้งคู่ -> `raise ValueError(...)` **บรรทัดแรกของฟังก์ชัน** (ก่อนเช็ก `S_PAUSED` ซึ่งอาจเขียน setting และก่อน `repo.start_run`) |
-| `src/uat_tracker/services/sync.py` | `SyncService.__init__`: `cfg.excel_path is None` -> `raise ValueError(...)` ก่อน `Path(...)` |
-| `src/uat_tracker/services/weekly_data.py` | `:132` `"project": cfg.project_name or (cfg.excel_path.stem if cfg.excel_path else "")` |
-| `src/uat_tracker/ui/main_window.py` | `:229` `self.file_lab.setText(cfg.excel_path.name if cfg.excel_path else "")`; `:318` ไม่แก้ (เข้าเฉพาะเมื่อมี `project_id` ซึ่ง cfg มี path เสมอ) |
-| `src/uat_tracker/ui/screens/settings.py` | `:68` `QLineEdit(str(cfg.excel_path) if cfg.excel_path else "")`; `:378` start dir `str(cfg.excel_path.parent) if cfg.excel_path else ""`; `:398` `excel_path=excel if excel and (cfg.excel_path is None or excel != str(cfg.excel_path)) else None` (ช่องว่าง -> ไม่บันทึก) |
-| `src/uat_tracker/ui/screens/test_progress.py` | ไม่แก้ (`export_blank_form` รับ `None` อยู่แล้ว S-3) |
-| `config.example.toml` | คงหัว `[source]`; บรรทัด `excel_path` เป็นคอมเมนต์ + คำอธิบาย EN (ร่างด้านล่าง) section อื่นไม่แตะ |
-| `packaging/อ่านก่อนใช้งาน.txt` | ขั้นตอนที่ 2 เหลือ `[alerts] pmo_email`; เพิ่มบรรทัดว่าไฟล์ Excel ของโปรเจกต์เลือกในแอป ("นำเข้าไฟล์ Excel" / Relink); บรรทัด `config.toml ... ต้องแก้ก่อนใช้งานครั้งแรก` -> "ต้องใส่ pmo_email ก่อนใช้งานครั้งแรก" (หรือความหมายเดียวกัน) |
-| `README.md` | `:21` เป็น "...: data folder and date window. The Excel file of each project is chosen in the app (Import Excel / Relink); `[source] excel_path` is only needed for the one-time `project migrate`." |
-
-## Interface / ข้อความ error
-
-```python
-# config.py
-@dataclass(frozen=True)
-class Config:
-    excel_path: Path | None       # None = not set in config.toml; a project's cfg always has it (app.db)
-    data_dir: Path
-    ...
-
-# services/migrate_multi.py  (ใน plan หลังอ่าน settings.excel_path)
-if r and r[0]:
-    old_excel = Path(r[0])
-elif base.excel_path is not None:
-    old_excel = Path(base.excel_path)
-else:
-    raise ProjectError(f"Don't know where the Excel file of the old data is: {old_db} has no settings.excel_path. "
-                       "Add [source] excel_path to config.toml, then run the migration again.")
-
-# services/importer.py  (บรรทัดแรกของ run_import)
-if source is None and cfg.excel_path is None:
-    raise ValueError("No Excel file for this project: choose it in the app (Import Excel / Relink).")
-
-# services/sync.py  (SyncService.__init__)
-if cfg.excel_path is None:
-    raise ValueError("No Excel file to sync: choose the project's Excel file in the app (Import Excel / Relink).")
-```
-
-- ข้อความ migrate มีคำว่า `excel_path` (AC-C6); CLI `project migrate` จับ `ProjectError` อยู่แล้ว (`cli_project.py:143-149` พิมพ์ `NOT DONE: ...` ไปที่ stdout คืน 2) ไม่ต้องแก้ CLI (AC-C8) `migrate()` เรียก `plan()` ก่อนทุกอย่าง จึงไม่มี `migration-backup` / project ใหม่
-- ข้อความ import / sync มีคำว่า `Excel` และไม่ใช่ `TypeError` / `AttributeError` (AC-C9) และ raise ก่อนเขียน DB
-- ข้อความเป็นภาษาอังกฤษ ไม่เพิ่ม i18n key (ตามข้อจำกัดของ spec)
-
-### ร่าง `config.example.toml` ส่วน `[source]` (AC-C5, AC-C15)
-```toml
-[source]
-# Not needed: choose each project's Excel file in the app ("Import Excel" / "Relink file...").
-# Only for the one-time move of old single-file data (project migrate), when the old data
-# does not know its workbook: remove the # below and set the path.
-# excel_path = "%USERPROFILE%/OneDrive - <Company>/<file>.xlsx"
-```
-(ข้อความมี `excel_path`, `Relink`, `migrat` ในบรรทัดคอมเมนต์; `tomllib` ได้ `source == {}` ไม่มี key active)
-
-## Data model / schema
-ไม่เปลี่ยน (`app.db` / `tracker.db` / `settings.excel_path` คงเดิม ตาม Q2)
-
-## ความเสี่ยงและผลกระทบ
-- **test เดิมที่อาจต้องแก้: ตรวจแล้วไม่พบ** ไม่มี test ที่คาด `ValueError ... excel_path is required`; การสร้าง `Config` ใน test ใช้ keyword ทั้งหมดและลำดับ field ไม่เปลี่ยน; จุดที่ควรเฝ้าดูตอนรัน `pytest -q` (คาดว่าผ่านโดยไม่แก้):
-  - `tests/test_projects.py:356-357` โหลด `config.example.toml` จริง ตรวจแค่ `enable_clear_project is False` -> ยังผ่านเมื่อ `excel_path` เป็นคอมเมนต์
-  - `tests/test_t15_template_docs.py:44` `test_readme_no_old_words` อ่าน `README.md` -> ข้อความใหม่บรรทัด 21 ต้องไม่มีคำเก่าตาม regex `OLD` / `OLD_TH` ของ test นั้น (ห้ามใช้ชื่อสถานะ Traffic Light เดิม)
-  - `tests/test_hardening.py:97`, `tests/test_projects.py:354`, `tests/test_weekly.py:415/420` เขียน config ที่มี `excel_path = "x.xlsx"` -> ยังผ่าน (S-2)
-  - test ที่ใช้ `ucfg` / `scfg` / `cfg.excel_path` ใน single-file mode ทั้งหมดมีค่า path -> ไม่เข้า guard ใหม่
-  ถ้าพบ test เดิมที่ fail เพราะงานนี้ ให้รายงานหัวหน้าก่อนแก้ (AC-C16)
-- **mypy / type** จุดอื่นที่ใช้ `cfg.excel_path` โดยตรง (`main_window.py:318`, `services/sync.py` หลัง guard, `test_progress.py:238`) ทำงานกับ cfg ของโปรเจกต์ซึ่งมีค่าเสมอ ไม่ต้องแก้; ถ้ามีจุดใหม่ในอนาคตต้องเช็ก `None` เอง
-- **ลำดับ guard ใน `run_import`** ต้องอยู่ก่อนเช็ก `S_PAUSED` (กรณี `force=True` จะเขียน `S_PAUSED = None`) และก่อน `start_run` มิฉะนั้นจะมี import run / setting ถูกเขียนทั้งที่ไม่มีไฟล์ (AC-C9)
-- **Settings single-file mode** เดิม `str(None)` จะได้ `"None"` ในช่อง -> แก้ทั้งค่าเริ่มต้นและการเปรียบเทียบตอน Save; ช่องว่างไม่บันทึก `settings.excel_path` (AC-C11)
-- **config.toml ของผู้ใช้เดิม** ที่ยังมีค่า (รวม path placeholder `<Company>` ที่ไม่มีไฟล์จริง) ทำงานเหมือนเดิม (S-2); `config.demo.toml` ไม่แตะ
-- **ผลกระทบกับส่วนเดิม** ไม่มี: ทุกการเปลี่ยนใน code เข้าเฉพาะเมื่อ `excel_path is None` ซึ่งก่อนงานนี้เป็นไปไม่ได้
-
----
-
-# 2026-12-04 — config.toml สั้นลง เหลือแค่ค่าที่ต้องแก้
-
-อ้างอิง: `docs/spec.md` section "2026-12-04 — Change request: config.toml สั้นลง เหลือแค่ค่าที่ต้องแก้" (K-1..K-5, AC-K1..AC-K13) ผู้ใช้ตอบ: **Q1** คงบล็อก `[source]` + คอมเมนต์ `excel_path` ในไฟล์สั้น; **Q2** ไม่ใส่ `config.full.example.toml` ใน zip (ไม่แตะ `build.ps1`); **Q3** คง date window default เดิม; **Q4** ไม่ใส่ `bot_api_key` ในไฟล์สั้น
-ต่อยอดจาก section ด้านบน (T42/T43) — ไม่แก้ section นั้น และต้องไม่ทำให้ AC-C1..AC-C16 ถดถอย
-
-## ภาพรวมแนวทาง
-1. **ไม่แก้ source code** (`config.py` ไม่แตะ) ทุก key มี default ในโค้ดแล้วหลัง T42 และ default เท่ากับค่าในไฟล์ยาวทุกตัว (ตรวจแล้ว ดูตารางด้านล่าง) จึงเป็นงานเอกสาร / ไฟล์ตัวอย่างล้วน ๆ
-   - **ไม่ refactor literal ซ้ำใน `load_config`** (เช่น `a.get("dry_run", True)`, `"2026-08-01"`) แม้ spec อนุญาต: ไม่จำเป็นต่อ AC ใด, เพิ่มความเสี่ยงโดยไม่ได้ประโยชน์กับผู้ใช้ และ AC-K5 / AC-K6 ตรวจค่าเท่ากันอยู่แล้ว ถ้าวันหลัง literal กับ dataclass default เพี้ยนกัน test จะจับได้
-2. **ย้ายไฟล์ยาวเดิมไปเป็น `config.full.example.toml`** (ของเดิมเกือบทั้งหมด เปลี่ยนแค่หัวไฟล์) แล้วเขียน `config.example.toml` ใหม่แบบสั้นตาม K-1
-3. **เอกสาร** แก้ข้อความ read-me + README ตาม K-5
-4. **test ใหม่** `tests/test_short_config.py` ฝังไฟล์ยาวเดิมเป็น string (ตาม spec) ไม่แก้ test เดิม
-
-ตรวจ default (`config.py`) เทียบไฟล์ยาว: `backend` `"sqlite"` (`:208`), `data_dir` `DEFAULT_DATA_DIR` (`:207`), window `"2026-08-01"` / `"2027-03-31"` (`:209-210`), `AlertsConfig` / `SyncConfig` / `WeeklyAiConfig` dataclass default (`:24-56`) รวม `prices == {"claude-opus-5-5": (4.0, 20.0)}` (`[4.0, 20.0]` ในไฟล์ยาวถูกแปลงเป็น tuple `(4.0, 20.0)` -> เท่ากัน), `enable_clear_project False` (`:214`), `header_overrides {}` (`:211`) -> `Config` ของไฟล์สั้น / ไฟล์ว่าง / ไฟล์ยาว `==` กัน (ภายใต้ `delenv("UAT_BOT_API_KEY")`)
-
-## ไฟล์ที่สร้าง / แก้
-
-| ไฟล์ | สิ่งที่เปลี่ยน |
-|---|---|
-| `config.full.example.toml` (ใหม่, root) | **copy จาก `config.example.toml` ใน working tree ปัจจุบัน (67 บรรทัด, หลัง T43)** — ไม่ใช่ `git show HEAD:` เพราะ T43 ยังไม่ commit; เปลี่ยนเฉพาะบรรทัด 1 เป็นหัวไฟล์อ้างอิง (ร่างด้านล่าง) ที่เหลือคงทุก section / คอมเมนต์ / ค่า active เดิม (`excel_path`, `backup_dir`, `[headers."Test Progress"]` ยังเป็นคอมเมนต์) |
-| `config.example.toml` | เขียนใหม่แบบสั้นตามร่างด้านล่าง (11 บรรทัด) |
-| `packaging/อ่านก่อนใช้งาน.txt` | บรรทัด 6 + ขั้นตอนที่ 2 + ข้อควรรู้ ตามร่างด้านล่าง; คง encoding / BOM เดิมของไฟล์ |
-| `README.md` | `:21` เขียนใหม่ (ร่างด้านล่าง); `:329` แถวตาราง เปลี่ยนคอลัมน์แรกจาก `config.example.toml` เป็น `config.full.example.toml` (คอลัมน์สอง the `[features]` section คงเดิม); ส่วนอื่นไม่แตะ |
-| `tests/test_short_config.py` (ใหม่) | test AC-K1..AC-K12 (qa-tester) |
-| `src/uat_tracker/config.py`, `build.ps1`, `config.demo.toml`, `run-demo.cmd`, `services/edits.py` | **ไม่แตะ** |
-
-`build.ps1` ไม่ต้องแก้: copy `config.example.toml` -> `config.toml` ตามเดิม (zip ได้ไฟล์สั้นอัตโนมัติ) และ read-me หยิบ `packaging\*.txt` ไฟล์แรก ไฟล์ใหม่เป็น `.toml` ที่ root จึงไม่ถูกหยิบเข้า zip (ตาม Q2)
-
-## ร่างเนื้อหา
-
-### `config.example.toml` (AC-K1, AC-K2, AC-C5, AC-C15)
-```toml
-# Copy this file to config.toml and adjust. Only the settings most people change are here;
-# anything not listed uses the built-in default (all settings: config.full.example.toml).
-
-[alerts]
-pmo_email = ""      # PMO address: dry-run copies and warnings go here
-dry_run = true      # test mode: every email goes to pmo_email only. false ONLY when the PMO says go live
-send_account = ""   # Outlook account to send from (SMTP address); blank = Outlook default
-
-[source]
-# Not needed: choose each project's Excel file in the app ("Import Excel" / "Relink file...").
-# Only for the one-time project migrate of old single-file data: remove the # below and set the path.
-# excel_path = "%USERPROFILE%/OneDrive - <Company>/<file>.xlsx"
-```
-ข้อบังคับจาก test เดิม (AC-C5): บรรทัดแรกขึ้นต้น `# Copy this file`; มีหัว `[source]` ที่ไม่มี key active; บรรทัดคอมเมนต์มี `excel_path`, `Relink`, `migrat`; บรรทัด `# excel_path = ...` ต้องขึ้นต้นด้วย `#` ตามด้วย `excel_path =` (test uncomment ด้วย regex `^#\s*(excel_path\s*=)` แล้วต้องโหลดได้) และต้องเป็นบรรทัดเดียวในไฟล์ที่ match regex นั้น; ASCII ล้วน, ไม่มี BOM
-
-### `config.full.example.toml` หัวไฟล์ (แทนบรรทัด 1 เดิม)
-```toml
-# Reference list of ALL settings. Every value below is the built-in default, so do NOT copy this whole file:
-# copy only the lines you want to change into config.toml (keep the [section] line above them).
-```
-ห้ามขึ้นต้นบรรทัดแรกด้วย `# Copy this file` (ไม่ใช่ไฟล์ให้ copy ทั้งไฟล์) ส่วนที่เหลือ = บรรทัด 2-68 ของไฟล์ยาวเดิมทุกตัวอักษร
-
-### `packaging/อ่านก่อนใช้งาน.txt` (AC-K10, AC-C13, AC-C15)
-- บรรทัด 6: `config.toml            ไฟล์ตั้งค่า (มีแค่ค่าที่ต้องแก้) ต้องใส่ pmo_email ก่อนใช้งานครั้งแรก`
-- ขั้นตอนที่ 2 (ระหว่าง `  2.` กับ `  3.`):
-  ```
-    2. เปิด config.toml ด้วย Notepad แล้วแก้ในส่วน [alerts]
-         pmo_email    = อีเมล PMO
-         send_account = อีเมลบัญชี Outlook ที่ใช้ส่ง (ใส่เฉพาะเมื่อ Outlook มีหลายบัญชี)
-       ค่าอื่นที่ไม่อยู่ในไฟล์ โปรแกรมใช้ค่าเริ่มต้นให้เอง ถ้าต้องปรับค่าขั้นสูง ให้ติดต่อผู้ดูแลระบบ
-       บันทึกไฟล์ให้ชื่อยังเป็น config.toml และอยู่ในโฟลเดอร์เดียวกับ PlanningProgress.exe
-       ไฟล์ Excel ของแต่ละโปรเจกต์ไม่ต้องใส่ใน config.toml ให้เลือกในโปรแกรม ("นำเข้าไฟล์ Excel" / Relink)
-  ```
-- ข้อควรรู้ `dry_run` คงเดิม (มีคำว่า `dry_run` อยู่แล้ว) อาจเติม "(อยู่ใน config.toml)" ได้
-- ข้อบังคับจาก AC-C13: ห้ามมีข้อความ `[source] excel_path`; ทุกบรรทัดที่มี `excel_path` ต้องมี `ไม่ต้อง` (ร่างนี้ไม่มี `excel_path` เลย); ขั้นตอนที่ 2 ต้องมี `pmo_email` และไม่มี `excel_path`; **ห้ามมีสตริง `  2.` หรือ `  3.` (สองช่องว่าง + เลข + จุด) ที่อื่นก่อนขั้นตอนนั้น** เพราะ test ใช้ `split("  2.")[1].split("  3.")[0]`
-
-### `README.md` `:21` (AC-K11, AC-C14, test_t15)
-```
-Then edit `config.toml` (copied from `config.example.toml`): it holds only `pmo_email`, `dry_run` and `send_account`; every other setting uses the built-in default (see / copy single lines from `config.full.example.toml`). The Excel file of each project is chosen in the app (Import Excel / Relink); `[source] excel_path` is only needed for the one-time `project migrate`.
-```
-ข้อบังคับ: บรรทัดนี้ต้องเป็นบรรทัดแรกของ README ที่มีทั้ง `config.toml` และ `edit` และต้องมี `Relink` หรือ `Import Excel` (AC-C14 ใช้ `next(...)` หาบรรทัดแรก); ไม่มี `workbook path`, ไม่มีวลี `data folder and date window`; ห้ามมีคำ `At risk` ที่ไม่ตามด้วย ` of delay` / `มีความเสี่ยง` ที่ไม่ตามด้วย `ล่าช้า` (`test_t15_template_docs.test_readme_no_old_words`)
-
-## Interface สำคัญ
-ไม่มี interface ใหม่ / ไม่เปลี่ยน signature `load_config(path: str | Path | None = None) -> Config` ใช้ตามเดิม
-
-แนวทาง test (`tests/test_short_config.py`) สำหรับ qa-tester:
-```python
-ROOT = Path(__file__).resolve().parents[1]
-SHORT = ROOT / "config.example.toml"
-FULL = ROOT / "config.full.example.toml"
-OLD_LONG = """# Copy this file to config.toml and adjust.\n..."""   # ไฟล์ยาวเดิม 67 บรรทัด ฝังทั้งไฟล์ (AC-K3, AC-K9)
-
-@pytest.fixture(autouse=True)
-def _no_bot_env(monkeypatch): monkeypatch.delenv("UAT_BOT_API_KEY", raising=False)
-
-def _load(tmp_path: Path, text: str, name: str = "config.toml") -> Config: ...   # write utf-8 แล้ว load_config
-```
-- AC-K3 / K4 / K6 / K8 เทียบด้วย `==` ของ `Config` และ `dataclasses.replace(base, alerts=dataclasses.replace(base.alerts, pmo_email=...))` / `sync=...` สำหรับ "ต่างเฉพาะ field เดียว"
-- AC-K8: ข้อความ = ไฟล์สั้น + `"\n[sync]\npoll_s = 30\n"` (ไม่มี `[sync]` ในไฟล์สั้น จึงไม่ซ้ำ section)
-- AC-K9: แก้ `OLD_LONG` ด้วย `str.replace` ทีละค่า (`fail_threshold = 0.05` -> `0.1`, `dry_run = true` -> `false`, `pmo_email = ""` -> `"pmo@example.com"`, `date_window_start = 2026-08-01` -> `2026-09-01`, `poll_s = 60 ` -> `poll_s = 30 `, `enable_clear_project = false` -> `true`) และ assert ว่า replace เจอจริง (`old in text`)
-- AC-K12: ใช้ regex เดียวกับ `test_ac_c15_no_real_data` (copy ไม่ import ข้ามไฟล์ test) กับ 3 ไฟล์
-
-## Data model / schema
-ไม่เปลี่ยน (ไม่มี key ใหม่ / ลบ key, `app.db` / `tracker.db` ไม่แตะ)
-
-## ความเสี่ยงและผลกระทบ
-- **test เดิมที่อ่านไฟล์ที่แก้ (คาดว่าผ่านโดยไม่แก้ ถ้า fail ให้รายงานหัวหน้าก่อน AC-K13):**
-  - `tests/test_optional_excel_path.py::test_ac_c5_example_config` — ต้องการ `# Copy this file` บรรทัดแรก, `[source]` ไม่มี key active, คอมเมนต์มี `excel_path` / `Relink` / `migrat`, uncomment แล้วโหลดได้ -> ร่างไฟล์สั้นรองรับครบ (เสี่ยงถ้าคำว่า `migrate` / `Relink` หายตอนปรับถ้อยคำ)
-  - `tests/test_optional_excel_path.py::test_ac_c13_read_me` — เสี่ยงที่สุด: split ด้วย `"  2."` / `"  3."` และกฎบรรทัด `excel_path` ต้องมี `ไม่ต้อง` (ดูข้อบังคับใน read-me)
-  - `tests/test_optional_excel_path.py::test_ac_c14_readme` — บรรทัดแรกที่มี `config.toml` + `edit` ต้องมี `Relink`/`Import Excel`; ถ้าถ้อยคำใหม่ไม่มีคำว่า `edit` จะไปเจอบรรทัดอื่น หรือ `StopIteration`
-  - `tests/test_optional_excel_path.py::test_ac_c15_no_real_data[example|read-me]` — placeholder เท่านั้น
-  - `tests/test_projects.py:350-357 test_clear_project_is_off_by_default` — ไฟล์สั้นไม่มี `[features]` -> ได้ default `False` ผ่าน
-  - `tests/test_t15_template_docs.py:44 test_readme_no_old_words` — README ห้ามมีคำสถานะเก่า
-  - ไม่มี test อื่นอ่าน `config.example.toml` (ตรวจด้วย grep แล้ว: มีแค่ 2 ไฟล์ข้างบน)
-- **copy ผิดเวอร์ชัน** ถ้า developer สร้างไฟล์ full จาก `git show HEAD:config.example.toml` จะได้เวอร์ชันก่อน T43 (มี `excel_path` active ที่ path ไม่มีจริง) -> AC-K6 (`excel_path is None`) fail; ต้อง copy จาก working tree ก่อนเขียนไฟล์สั้นทับ
-- **`OLD_LONG` ใน test** ต้องเป็นไฟล์ยาวหลัง T43 (67 บรรทัด) ทุกตัวอักษร ถ้าฝังผิด AC-K3 / AC-K9 จะไม่ได้ตรวจของจริง; แนะนำ qa-tester ฝังเนื้อหาเดียวกับ `config.full.example.toml` บรรทัด 2-68 + บรรทัด 1 เดิม
-- **ผู้ใช้เดิม** (`config.toml` แบบยาว / `config.demo.toml`) ไม่กระทบ: loader ไม่เปลี่ยน (K-4, AC-K9)
-- **default date window `2026-08-01..2027-03-31` ยังตายตัวในโค้ด** (Q3) ตอนนี้ผู้ใช้จะไม่เห็นค่านี้ใน config.toml อีก ถ้าโปรเจกต์ไม่ได้ตั้ง window ใน Settings วันที่นอกช่วงจะเข้า review queue โดยผู้ใช้ไม่รู้ว่ามาจาก config — เป็นพฤติกรรมเดิม แจ้งไว้เพื่อ change request ภายหลัง; ข้อความ `services/edits.py:98` ที่บอก "change the window in config.toml" ยังถูกต้อง (เติม `[rules]` ได้) แต่ผู้ใช้จะต้องไปดูไฟล์ full ซึ่งไม่อยู่ใน zip (Q2) — นอก scope
-- **ผู้ใช้ zip ไม่มีไฟล์ full** (Q2) Admin ต้องเอาไฟล์จาก repo เอง read-me จึงบอกให้ติดต่อผู้ดูแลระบบ
-- `PART_Hardening.md` / `docs/review.md` อ้าง `config.example.toml` เป็นบันทึกประวัติ ไม่แก้
-
----
-
-# 2026-12-04 — dropdown Status ในไฟล์ Excel (3 ชีต)
-
-อ้างอิง: `docs/spec.md` section "2026-12-04 — Change request: dropdown Status ในไฟล์ Excel (3 ชีต)" (V-1..V-9, AC-V1..AC-V18) ผู้ใช้อนุมัติตามข้อแนะนำทุกข้อ: **Q1** ทั้งคอลัมน์ใต้ header (`<col>2:<col>1048576`); **Q2** title `Invalid Status`, message `Choose a Status from the list: <list>`; **Q3** ตรวจทุก import / auto sync จาก snapshot เขียนเฉพาะเมื่อไม่ครบ; **Q4** ชีต protect -> ข้าม + warning ใน sync log ไม่เข้าคิว retry; **Q5** template โปรเจกต์ใหม่ + blank form มี dropdown ด้วย (อนุมัติแก้ test เดิม `tests/test_projects.py:120`, `tests/test_t15_template_docs.py:68`); **Q6** Status ว่างได้
-
-## ภาพรวมแนวทาง
-1. **กฎแหล่งเดียว** module ใหม่ `excel/status_validation.py` (ไม่ import `writer.py` เพื่อกัน import วน) เก็บ: กฎต่อชีต (`StatusRule` สร้างจาก `parsing.status.TASK_STATUSES` / `DEFECT_STATUSES` **ตอนเรียก** ไม่ copy ค่า), ตัวช่วย openpyxl (สร้าง DV / ตรวจว่าครบ / ตัดคอลัมน์ Status ออกจาก DV เดิม) และฟังก์ชันตรวจ snapshot (อ่าน XML ใน zip ตรง ๆ) ทุกที่ (template, `OpenpyxlSheet`, การตรวจ snapshot, conftest) ใช้ตัวเดียวกัน
-2. **ตรวจ (อ่านอย่างเดียว)** ใน `run_import` หลัง `read_sheets`: ใช้ตำแหน่งคอลัมน์ Status ที่ `read_sheets` หาได้อยู่แล้ว (รวม header override) ตรวจ DV จาก **snapshot** แล้วบันทึกผลลง setting `sync.status_dv` ของโปรเจกต์ (ใน transaction เดียวกับ import) — import ไม่เปิด / ไม่เขียนไฟล์จริงเหมือนเดิม ทุกทางที่ import (Import from Excel, import โปรเจกต์, cli, auto sync, Relink -> pull ถัดไป) จึงได้ผลตรวจเหมือนกัน
-3. **ซ่อม (V-4a)** ใน `SyncService.pull()` หลัง import (และทุกครั้งที่ `pull()` ถูกเรียกแม้ไฟล์ไม่เปลี่ยน เพื่อรับงานจาก manual import และรอบ retry) ถ้า setting บอกว่าไม่ครบ -> `file_lock` -> `backup` -> `write_status_validation(opener, ...)` (validation-only ไม่ตรวจ row, ไม่เขียน App ID) -> save -> read-back `pull(force=True)` ทางเดียวกับ write-back เดิม
-4. **Write-back (V-4b)** `write_workbook` เรียก `ensure_status_validation` **หลัง** `apply_writes` (หลัง insert row แล้ว ช่วงจึงไม่ถูกเลื่อน / ตัด) ในรอบเปิดไฟล์เดียวกัน save ครั้งเดียว; ถ้าครบอยู่แล้วไม่แก้อะไร (ไม่ทำให้ save เพิ่ม)
-5. **COM** ตั้งค่าบน range `Cells(2,c):Cells(1048576,c)` เท่านั้น: `Validation.Delete()` (Excel ลบเฉพาะเซลล์ใน range — DV ที่ครอบหลายคอลัมน์เหลือส่วนนอก Status เอง = V-5) แล้ว `Validation.Add(...)` ใช้ list separator ของเครื่อง (ดูหัวข้อ Formula1 ด้านล่าง) ทุก method ผ่าน `_busy_retry` เดิม
-6. **ไม่เปลี่ยน schema** ใช้ตาราง settings เดิม (2 key ใหม่) และ sync log เดิม (`kind="write"`)
-
-เหตุผลที่ไม่ทำแบบอื่น: (ก) ตรวจผ่าน COM ทุก pull = เปิด Excel ทุก sync ช้าและขัด V-3; (ข) openpyxl `load_workbook(read_only=False)` อ่าน DV ได้แต่ต้องโหลดทั้ง workbook ทุก pull (ไฟล์จริงมีรูป / หลายชีต) — อ่าน `<dataValidation>` จาก XML ใน zip เร็วกว่าและไม่แตะ reader เดิม; (ค) ซ่อมเฉพาะใน `flush` (ไม่ใช่ `pull`) จะไม่ผ่าน AC-V8 และไฟล์ที่ไม่มีการแก้จากแอปจะไม่ถูกซ่อม (Q3)
-
-## Formula1 ผ่าน COM กับ list separator (ข้อจำกัดใน spec)
-- ในไฟล์ (XML) Excel เก็บรายการเป็น `"A,B,C"` คั่น comma เสมอ ไม่ขึ้นกับ locale -> การตรวจ snapshot / openpyxl เทียบ `formula1 == '"' + ",".join(items) + '"'` ได้ตรง ๆ
-- แต่ `Validation.Add(Formula1=...)` ผ่าน COM ตีความ **ตาม locale ของ UI** (เหมือนพิมพ์ในกล่อง Data Validation) บนเครื่องที่ list separator เป็น `;` ถ้าส่ง `"A,B,C"` Excel จะได้รายการเดียวชื่อ `A,B,C` (ไม่ error) -> dropdown ผิดแบบเงียบ
-- **วิธีที่ใช้:** `ComSheet` อ่าน separator ของเครื่องจาก `ws.Application.International(XL_LIST_SEPARATOR)` (`XL_LIST_SEPARATOR = 5` = `xlListSeparator`) แล้วส่ง `Formula1 = sep.join(items)` (ไม่มีเครื่องหมายคำพูด) ถ้าอ่านไม่ได้ (error ที่ไม่ใช่ busy) หรือได้ค่าว่าง -> ใช้ `","`
-  - `status_rule()` ตรวจตอนสร้างกฎ: ไม่มีค่าใดมี `,` หรือ `;` และ `len(list_text) < 255` (ขีดจำกัด Formula1) ไม่เช่นนั้น `ValueError` (ป้องกันวันที่มีคนแก้ค่าคงที่)
-  - **ตรวจซ้ำแบบปลอดภัย 2 ชั้น:** (1) `ComSheet.status_validation_ok` เทียบรายการโดย split ด้วย `,` / `;` / separator ของเครื่อง (เพราะค่า `Validation.Formula1` ที่อ่านกลับผ่าน COM ก็เป็นรูปแบบ local) (2) หลังซ่อมสำเร็จ read-back `pull(force=True)` ตรวจ snapshot ที่ Excel save แล้ว (XML = รูปแบบกลาง) ถ้าชีตที่เพิ่งตั้งยังไม่ผ่าน -> log `failed` "Status drop-down was set on X but is not right when the file is read back" และ **ไม่ซ่อมซ้ำกับไฟล์เวอร์ชันนั้น** (guard ด้วย sha ดูด้านล่าง) -> ไม่วนซ่อม ไม่สร้าง backup ซ้ำทุก poll
-  - **architect ไม่มี Excel จริงให้ทดสอบในรอบนี้** — T49 มีขั้นตอน manual บนเครื่อง Windows จริง: ตั้ง Region > Additional settings > List separator = `;` แล้วสั่งซ่อม 1 ไฟล์ demo ตรวจว่า dropdown มี 4 / 6 ค่าแยกกัน และ snapshot ผ่านการตรวจ; ทำซ้ำด้วย `,` ถ้าผลกับ `;` ไม่ใช่ 4 / 6 ค่า (คือ Excel ใช้ comma เสมอ) ให้หยุดและรายงานหัวหน้า (แก้ได้โดยบังคับ `","` ใน `_list_separator` จุดเดียว)
-
-## ไฟล์ที่สร้าง / แก้
-
-| ไฟล์ | สิ่งที่เปลี่ยน |
-|---|---|
-| `src/uat_tracker/excel/status_validation.py` (ใหม่) | ค่าคงที่, `StatusRule`, `status_rule`, `status_ref`, `new_openpyxl_dv`, `dv_matches`, `column_ok`, `remove_column`, `set_openpyxl_status_dv`, `StatusDvCheck`, `check_snapshot`, `status_dv_message` |
-| `src/uat_tracker/excel/writer.py` | `SheetLike` + 3 method; `ComSheet` / `OpenpyxlSheet` implement; `WriteReport` + 2 field; `StatusDvReport`, `ensure_status_validation`; `write_workbook(..., *, status_dv=True)`; `write_status_validation` ใหม่ |
-| `src/uat_tracker/services/importer.py` | `S_STATUS_DV`; หลัง `read_sheets` ตรวจ snapshot แล้วบันทึก setting (เฉพาะเมื่อ source คือ `cfg.excel_path`) ไม่ทำให้ import fail |
-| `src/uat_tracker/services/sync.py` | `S_STATUS_DV_RETRY`; flag `_in_write`; `pull()` เรียก `_repair_status_dv`; `_flush` / `init_ids` ตั้ง flag + ต่อข้อความ log; `status()` รวม error ของงานซ่อม |
-| `src/uat_tracker/services/project_template.py` | `_build_workbook` ใส่ Status DV ทั้ง 3 ชีต (ทั้ง `create_workbook` และ `export_blank_form` ได้ผ่านฟังก์ชันนี้) |
-| `tests/conftest.py` (qa-tester, **ต้องอนุมัติ** ดูความเสี่ยงข้อ 1) | `build_workbook(..., status_dv: bool = True)` ใส่ Status DV ที่ถูกต้องให้ไฟล์ fixture โดย default |
-| `tests/test_projects.py:120`, `tests/test_t15_template_docs.py:68` (qa-tester, อนุมัติแล้ว) | เปลี่ยนจาก "DV ของ Test Progress มีตัวเดียว" เป็น "Traffic Light DV `'"On track,At risk of delay,Delayed"'` ยังอยู่ (ครอบ `F2:F1048576` เดิม)" |
-| `tests/test_status_dropdown.py` (ใหม่, qa-tester) | AC-V1..V17 |
-| ไม่แตะ | `excel/reader.py`, `parsing/status.py`, `excel/sheets.py`, `tools/build_template.py`, `resources/project_template.json`, UI, config |
-
-## Interface สำคัญ
-
-### `excel/status_validation.py`
-```python
-from openpyxl.worksheet.datavalidation import DataValidation
-from ..parsing import status as status_mod          # อ่าน status_mod.TASK_STATUSES ตอนเรียก (AC-V1 monkeypatch)
-from .sheets import DEFECT_LIST, TEST_PROGRESS, UAT_PLAN
-
-XL_MAX_ROW = 1_048_576
-FIRST_ROW = 2
-ERROR_TITLE = "Invalid Status"
-STATUS_KEY = "status"                                # field key ใน SHEETS
-
-@dataclass(frozen=True)
-class StatusRule:
-    sheet: str
-    items: tuple[str, ...]
-    @property
-    def list_text(self) -> str: ...                  # ",".join(items)  (รูปแบบในไฟล์)
-    @property
-    def formula1(self) -> str: ...                   # '"' + list_text + '"'  (openpyxl / XML)
-    @property
-    def error_message(self) -> str: ...              # "Choose a Status from the list: " + ", ".join(items)
-
-def status_rule(sheet: str) -> StatusRule: ...
-    # UAT Plan / Test Progress -> TASK_STATUSES, Defect List -> DEFECT_STATUSES; ชีตอื่น KeyError
-    # ValueError ถ้าค่ามี "," หรือ ";" หรือ len(list_text) >= 255
-
-def status_ref(col: int) -> str: ...                 # 1-based -> "I2:I1048576"
-
-def new_openpyxl_dv(rule: StatusRule, col: int) -> DataValidation: ...
-    # type="list", formula1=rule.formula1, allow_blank=True, showErrorMessage=True, errorStyle="stop",
-    # errorTitle=ERROR_TITLE, error=rule.error_message, showDropDown ไม่ตั้ง (True = ซ่อนลูกศรใน OOXML), sqref=status_ref(col)
-
-def dv_matches(dv: DataValidation, rule: StatusRule) -> bool: ...
-    # type == "list", formula1 == rule.formula1, errorStyle in (None, "stop"), showErrorMessage, allow_blank,
-    # not showDropDown  (ไม่ตรวจข้อความ error — Excel เก็บตามที่ตั้ง)
-
-def column_ok(dvs: Iterable[DataValidation], col: int, rule: StatusRule) -> bool: ...
-    # "ครบ" = มี DV ที่ dv_matches และมี CellRange เดียวใน sqref ที่ครอบ (col, 2..1048576) ทั้งช่วง
-    #         และไม่มี DV อื่นที่ intersect คอลัมน์ col แถว >= 2
-
-def remove_column(sqref: str | MultiCellRange, col: int) -> MultiCellRange: ...
-    # ตัดเซลล์ (col, แถว >= 2) ออก: CellRange ที่ครอบ col แยกเป็นซ้าย [min_col..col-1], ขวา [col+1..max_col]
-    # และแถว 1 ของ col (ถ้า min_row == 1) ช่วงที่ไม่โดน col คงเดิม
-
-def set_openpyxl_status_dv(ws, col: int, rule: StatusRule) -> None: ...
-    # DV เดิมที่ intersect -> sqref = remove_column(...); ว่างแล้วลบ DV ออกจาก ws.data_validations;
-    # แล้ว ws.add_data_validation(new_openpyxl_dv(rule, col))  (ใช้ใน OpenpyxlSheet, template, conftest)
-
-@dataclass(frozen=True)
-class StatusDvCheck:
-    missing: tuple[str, ...]                         # ชีตที่ยังไม่ครบ (รวมชีต protect)
-    protected: tuple[str, ...]                       # ชีตที่มี <sheetProtection sheet="1|true">
-
-def check_snapshot(snapshot: Path, status_cols: dict[str, int]) -> StatusDvCheck: ...
-    # status_cols: ชื่อชีต -> คอลัมน์ Status 1-based. เปิดเฉพาะ snapshot ด้วย zipfile:
-    # xl/workbook.xml (<sheet name r:id>) + xl/_rels/workbook.xml.rels (Id -> Target) -> path ชีต;
-    # ElementTree.iterparse ชีตนั้น เก็บ {main}dataValidation -> DataValidation.from_tree(el) และ {main}sheetProtection;
-    # clear element ระหว่างทาง (ไฟล์ใหญ่). DV ใน extLst (x14) ไม่นับ. ไม่ใช้ opener / ไม่แตะไฟล์จริง
-
-def status_dv_message(set_on: Sequence[str], skipped: Sequence[tuple[str, str]]) -> str: ...
-    # "Status drop-down set on: UAT Plan, Defect List" + "; Status drop-down not set on Test Progress: sheet is protected"
-```
-
-### `excel/writer.py`
-```python
-XL_LIST_SEPARATOR = 5                                # Application.International(xlListSeparator)
-XL_VALIDATE_LIST, XL_VALID_ALERT_STOP, XL_BETWEEN = 3, 1, 1
-
-class SheetLike(Protocol):                           # + 3 method
-    def is_protected(self) -> bool: ...
-    def status_validation_ok(self, col: int, rule: StatusRule) -> bool: ...
-    def set_status_validation(self, col: int, rule: StatusRule) -> None: ...
-
-class ComSheet:
-    def _status_range(self, col): ...                # ws.Range(ws.Cells(2, col), ws.Cells(XL_MAX_ROW, col))
-    @_busy_retry
-    def is_protected(self) -> bool: ...              # bool(ws.ProtectContents)
-    @_busy_retry
-    def status_validation_ok(self, col, rule) -> bool: ...
-        # v = range.Validation; Type == 3, AlertStyle == 1, ShowError, IgnoreBlank, InCellDropdown, และ
-        # re.split(r"[,;]|<sep>", Formula1) == list(rule.items). Excel raise (0x800A03EC) เมื่อ range ไม่มี /
-        # มี validation ปนกัน -> คืน False; error ที่ is_busy_error -> raise ต่อ (ให้ com_call retry)
-    def _list_separator(self) -> str: ...            # str(ws.Application.International(5)) หรือ "," (ดูหัวข้อ Formula1)
-    @_busy_retry
-    def set_status_validation(self, col, rule) -> None: ...
-        # v = range.Validation; v.Delete(); v.Add(3, 1, 1, sep.join(rule.items))   # positional: Type, AlertStyle, Operator, Formula1
-        # v.IgnoreBlank = True; v.InCellDropdown = True; v.ShowError = True
-        # v.ErrorTitle = ERROR_TITLE; v.ErrorMessage = rule.error_message
-        # ทั้ง method ถูก retry ทั้งก้อนเมื่อ busy (Delete + Add ซ้ำได้ ผลเหมือนเดิม) — ห้ามแตะ range คอลัมน์อื่น
-
-class OpenpyxlSheet:                                 # tests only
-    def is_protected(self) -> bool: ...              # bool(ws.protection.sheet)
-    def status_validation_ok(self, col, rule) -> bool: ...   # column_ok(ws.data_validations.dataValidation, col, rule)
-    def set_status_validation(self, col, rule) -> None: ...  # set_openpyxl_status_dv(ws, col, rule)
-
-@dataclass
-class WriteReport:                                   # + 2 field (default ว่าง — ของเดิมไม่กระทบ)
-    status_dv_set: list[str] = field(default_factory=list)
-    status_dv_skipped: list[tuple[str, str]] = field(default_factory=list)   # (sheet, reason)
-
-@dataclass
-class StatusDvReport:
-    set_on: list[str] = field(default_factory=list)
-    skipped: list[tuple[str, str]] = field(default_factory=list)
-
-def ensure_status_validation(book: BookLike, sheet_defs: dict[str, SheetDef]) -> StatusDvReport: ...
-    # ต่อชีต: header_values -> header_label -> map_headers(sd) -> col = columns["status"] + 1; rule = status_rule(name)
-    # status_validation_ok -> ข้าม (ไม่แก้); is_protected -> skipped (name, "sheet is protected");
-    # set_status_validation: WriterError (WorkbookBusy จาก com_call) raise ต่อ; Exception อื่น -> skipped
-    # (name, f"Excel refused: {exc}") ชีตอื่น / ค่าเซลล์ทำต่อ (ไม่ให้ปัญหา validation บล็อก write-back เดิม)
-
-def write_workbook(opener, path, sheet_defs, writes, rows, *, status_dv: bool = True) -> WriteReport: ...
-    # report = apply_writes(...)  (ไม่แก้ apply_writes)
-    # if status_dv: r = ensure_status_validation(book, sheet_defs) -> report.status_dv_set / _skipped
-    # save เมื่อ written or ids_written or id_column_added or status_dv_set   (ครบแล้ว + ไม่มี writes -> ไม่ save, AC-V6)
-    # except mapping / close เหมือนเดิม
-
-def write_status_validation(opener, path: Path, sheet_defs: dict[str, SheetDef]) -> StatusDvReport: ...
-    # validation-only (V-4a): เปิด -> ensure_status_validation -> save เมื่อ set_on -> close (finally)
-    # ไม่เรียก _check_rows_unmoved / ไม่เขียน App ID (ไม่ fail ด้วย RowsMoved); except mapping เหมือน write_workbook
-```
-
-### `services/importer.py`
-```python
-S_STATUS_DV = "sync.status_dv"     # JSON {"sha": str, "missing": [sheet...], "protected": [sheet...]} หรือ None = ครบ
-```
-ใน `run_import` หลัง `data = read_sheets(...)`:
-- `cols = {name: d.headers.columns["status"] + 1 for name, d in data.items()}` -> `check_snapshot(snapshot, cols)` ใน `try/except Exception` (log warning, **ไม่ทำให้ import fail**, ไม่บันทึก setting รอบนั้น)
-- บันทึกใน `with repo.transaction()` เดียวกับ `_sync_sheet`: `set_setting(S_STATUS_DV, json.dumps({...}) if check.missing else None)` **เฉพาะเมื่อ** `source` คือ `cfg.excel_path` (เทียบ `os.path.normcase(resolve())`) — cli `import --source <อื่น>` ไม่ทำให้ไปซ่อมไฟล์ของโปรเจกต์ผิดเวอร์ชัน
-
-### `services/sync.py`
-```python
-S_STATUS_DV_RETRY = "sync.status_dv_retry"
-# JSON {"attempts": int, "first_failed_at": iso|None, "next_attempt_at": iso|None, "last_error": str,
-#       "done_sha": str|None, "warned_sha": str|None}
-
-class SyncService:
-    _in_write: bool = False          # True ระหว่าง _flush / init_ids / งานซ่อม (ถือ file_lock อยู่) -> pull() ไม่ซ่อม (กัน lock ซ้อน)
-
-    def pull(self, force: bool = False) -> ImportResult | None: ...
-        # เดิม + : if not S_PAUSED: res = (import เดิม ถ้า force หรือไฟล์เปลี่ยน, ไม่งั้น None)
-        #           if not self._in_write: self._repair_status_dv(fresh=res is not None)
-        #           return res      (ค่าที่คืนเหมือนเดิมทุกกรณี; exception ของ import เดิมยัง raise เหมือนเดิม)
-
-    def _repair_status_dv(self, fresh: bool) -> None: ...   # ห้าม raise ออก (AC-V14)
-```
-ลำดับใน `_repair_status_dv`:
-1. อ่าน `S_STATUS_DV`; ไม่มี -> ลบ `S_STATUS_DV_RETRY` (ถ้ามี) แล้วจบ
-2. `to_fix = missing - protected`; ถ้ามี `protected` และ `warned_sha != sha` -> `_log("write", "warning", "Status drop-down not set on <sheets>: sheet is protected")` แล้วเก็บ `warned_sha` (Q4: ไม่เข้าคิว retry, log ครั้งเดียวต่อเวอร์ชันไฟล์)
-3. `to_fix` ว่าง -> จบ; `S_PAUSED` / `S_BLOCKED` / `conflict_copies()` มี -> จบ ไม่เขียน (ไม่ตั้ง blocked เอง ปล่อยให้ `_flush` ทำตามเดิม)
-4. `done_sha == sha` -> จบ (ลองกับไฟล์เวอร์ชันนี้แล้ว ไม่วนซ่อม)
-5. รอบ retry: ถ้า `not fresh` และ (`next_attempt_at` > now หรือ (`attempts > 0` และ `next_attempt_at is None` = ยอมแพ้แล้ว รอไฟล์เปลี่ยน)) -> จบ; `fresh` (ไฟล์เปลี่ยน) ลองทันทีเหมือน `retry_now`
-6. `with file_lock(...)` (ได้ `SyncBusy` -> จบเงียบ ๆ ลองใน pull ถัดไป), `_in_write = True`:
-   `backup = self.backup("before setting the Status drop-down")` **ก่อน** `write_status_validation(self.opener, self.path, defs)` (`defs` = `with_overrides(...)` เหมือน `_flush`)
-   - `WorkbookLocked` / `WorkbookBusy` -> `attempts += 1`, `next_attempt_at` = `first_failed_at + retry_minutes[attempts-1]` แบบเดียวกับ `_retry`; เกินรายการ -> `next_attempt_at = None`, `_log("write", "error", ...)` และ `_alert` ครั้งเดียวต่อ episode ผ่าน `S_ERROR_ALERTED` เดิม (title "Excel sync error: Status drop-down not set for 30 minutes"); ไม่ยอมแพ้ -> `_log("write", "retry", ...)`
-   - `WriterError` อื่น / `HeaderError` / `Exception` -> `_log("write", "failed", ...)` + `done_sha = sha` (ไม่วน)
-   - สำเร็จ -> `_log("write", "ok", status_dv_message(...))` (มีบรรทัดเฉพาะเมื่อ set_on หรือ skipped ไม่ว่าง), ลบสถานะ retry, `S_ERROR_ALERTED = None`; แล้ว read-back `self.pull(force=True)` (ยังถือ lock, `_in_write` True); ถ้า setting ใหม่ยังมีชีตใน `set_on` -> `_log("write", "failed", "... not right when the file is read back ...")`; เก็บ `done_sha` = sha ใหม่ใน setting ไม่ว่าผลจะเป็นอย่างไร
-   - `finally: _in_write = False`
-
-`_flush` / `init_ids`: ตั้ง `_in_write = True` ตลอดช่วงที่ถือ lock (`try/finally`); `pull()` ภายในจึงไม่ซ่อม (write-back ทำ ensure เองอยู่แล้ว) และ read-back หลังเขียนจะอัปเดต `S_STATUS_DV` เป็น `None`
-- `_flush`: ข้อความ log เดิม + `"; " + status_dv_message(...)` เฉพาะเมื่อ `report.status_dv_set` / `_skipped` ไม่ว่าง (ไฟล์ที่ครบแล้วข้อความเหมือนเดิมทุกตัวอักษร)
-- `init_ids`: `write_workbook(..., status_dv=not self.repo.get_setting(S_PAUSED))` (AC-V15: ตอน paused ไม่ใส่ DV; การเขียน App ID ตอน paused เป็นพฤติกรรมเดิม ไม่เปลี่ยน) ข้อความ log ต่อแบบเดียวกัน; `WriterError` path เดิม
-- `status()`: งานซ่อมที่ยอมแพ้ (`attempts > 0` และ `next_attempt_at is None` และยังมี `S_STATUS_DV`) นับเป็น `"error"` (ลำดับความสำคัญเดิม paused > blocked > error) และ `last_error` ใช้ของงานซ่อมถ้าไม่มีของคิวเดิม
-
-### `services/project_template.py`
-ใน `_build_workbook` หลังวน `sd["validations"]` ของ template: `col = map_headers([header_label(h) for h in heads], list(SHEETS[name].fields), name, SHEETS[name].blank_first_as).columns["status"] + 1` แล้ว `set_openpyxl_status_dv(ws, col, status_rule(name))` (ถ้า template JSON ในอนาคตมี DV บนคอลัมน์ Status อยู่แล้ว `set_openpyxl_status_dv` จะตัดออกให้เหลือตัวเดียว) Traffic Light DV ไม่เปลี่ยน
-
-## แนวทาง test (qa-tester)
-- ไฟล์ใหม่ `tests/test_status_dropdown.py`; ข้อมูลสมมติ (`App-A`, `Tester One`, `pmo@example.com`); ตรวจผลด้วย `openpyxl.load_workbook(path)[sheet].data_validations.dataValidation`
-- workbook ที่ไม่มี DV: `build_workbook(path, status_dv=False)` (หลังแก้ conftest); คอลัมน์ Status ของ fixture: UAT Plan คอลัมน์ที่ `map_headers` เลือก (fixture มี "Status" ซ้ำ 2 คอลัมน์) — หาโดย `map_headers` ห้าม hard-code ตัวอักษร
-- AC-V7: snapshot แต่ละแบบสร้างด้วย openpyxl (`DataValidation(..., errorStyle="warning")`, `sqref="H2:H100"`, formula1 ผิด) เรียก `check_snapshot` ตรง ๆ และ monkeypatch opener ให้ fail ถ้าถูกเรียก
-- AC-V13 / V14: fake COM ws ต่อยอด pattern `QaComWs` + `Application.International(5)` คืน `","` (และอีกเคส `";"` ต้องได้ `Formula1 == "Not Start;In progress;Blocked;Complete"`) + `Range(a, b).Validation` ที่บันทึกการเรียก (`Delete`, `Add(*args)` positional -> map เป็น Type/AlertStyle/Operator/Formula1) และ busy ด้วย `_QaComError(QA_BUSY)` + `qa_no_sleep`
-- AC-V14 (ส่วน sync): opener ที่ raise `WorkbookLocked` / `WorkbookBusy` -> `pull()` ไม่ raise, ไฟล์ hash เท่าเดิม, `S_STATUS_DV_RETRY.attempts == 1`; เลื่อน `clock` ผ่าน `retry_minutes[0]` แล้ว `pull()` (ไฟล์ไม่เปลี่ยน) -> opener ถูกเรียกอีก
-- AC-V15 init_ids paused: ตรวจว่าไฟล์หลังเรียก **ไม่มี** Status DV (opener อาจถูกเรียกเพื่อ App ID ตามพฤติกรรมเดิม); pull / flush paused / blocked: opener ไม่ถูกเรียกเลย
-- AC-V16: แก้ 2 จุดที่อนุมัติ + test ใหม่ตรวจ 3 ชีตของ `create_workbook` และ `export_blank_form`
-
-## Data model / schema
-ไม่เปลี่ยน schema; settings ใหม่ 2 key ต่อโปรเจกต์ (`sync.status_dv`, `sync.status_dv_retry`) ใน `tracker.db` ของโปรเจกต์ (ตาราง settings เดิม); sync log ใช้ `kind="write"` result `ok` / `retry` / `error` / `failed` / `warning`
-
-## ความเสี่ยงและผลกระทบ
-1. **(ต้องให้ผู้ใช้อนุมัติก่อน T48) test เดิมจำนวนมากจะ fail ถ้า fixture ไม่มี Status DV** — `tests/conftest.py::build_workbook` สร้างไฟล์ไม่มี DV ดังนั้นหลังงานนี้ทุก `svc.pull()` ใน test เดิมจะมีการซ่อม 1 ครั้ง (backup เพิ่ม, opener ถูกเรียกเพิ่ม, sync log บรรทัดเพิ่ม, hash ไฟล์เปลี่ยน) ซึ่งขัดกับ assert เดิมใน `test_sync.py`, `test_bugfixes.py` (`mutating_opener` นับ calls, `sha(...) == disk`, `sync_events`), `test_hardening.py`, `test_t14_amber_label.py`, `test_status_labels.py`, `test_weekly.py`, `test_link_other_org.py`, `test_ui*.py` เป็นต้น (grep พบ assert เรื่อง backups / sync_events / calls 36 จุดใน 8 ไฟล์) **ข้อเสนอ:** แก้ `conftest.build_workbook` ให้ใส่ Status DV ที่ถูกต้องโดย default (`status_dv: bool = True`, ใช้ `set_openpyxl_status_dv` ตัวเดียวกับโค้ด; header ที่ map ไม่ได้ -> ข้ามเงียบ ๆ) = สภาพของไฟล์จริงหลังซ่อมแล้ว; test เดิมไม่ต้องแก้สักไฟล์ และ test ใหม่ส่ง `status_dv=False` ไม่มีทางอื่นที่ผ่าน AC-V8 (pull ต้องเขียน) โดยไม่แตะ fixture
-   - test ที่สร้าง workbook เองไม่ผ่าน `build_workbook` (`tests/test_excel_link.py` ใช้ `openpyxl.Workbook()`; `tests/test_projects.py` / `test_ui_relink_link.py` ใช้ template ซึ่งจะมี DV แล้วหลัง T46) ต้องรันดูใน T49 ถ้า fail เพราะซ่อม ให้รายงานหัวหน้า ห้ามแก้เอง
-2. **Formula1 / list separator** ดูหัวข้อด้านบน — ยังไม่ได้ทดสอบกับ Excel จริง มี guard ไม่วนซ่อม + manual check ใน T49
-3. **ไม่วนซ่อม** การซ่อมเปลี่ยนไฟล์ -> pull ถัดไปเห็นไฟล์ใหม่ ปกติตรวจผ่าน; ถ้าไม่ผ่าน (Excel ปฏิเสธ, separator ผิด) `done_sha` กันไม่ให้ลองซ้ำกับไฟล์เวอร์ชันเดิม แต่ถ้าผู้ใช้ save ไฟล์ใหม่จะลองอีก 1 ครั้งต่อเวอร์ชัน (backup 1 ไฟล์ต่อครั้ง) — ยอมรับได้และเห็นใน sync log
-4. **Excel ที่เปิดอยู่ (AutoSave on) ของ PMO** งานซ่อมเขียนเข้า Excel ที่เปิดอยู่ตามกลไกเดิม; ถ้าผู้ใช้กำลังพิมพ์ในเซลล์ -> busy -> retry; `Validation.Delete` + `Add` บน range ทั้งคอลัมน์ไม่เลื่อนแถว / ไม่แตะค่า (V-6)
-5. **ชีต protect ที่ snapshot ไม่บอก** (protect หลัง snapshot) -> `ensure` ตรวจ `ProtectContents` อีกชั้นแล้ว skipped; error COM อื่นจาก `Validation.*` ถูกจับต่อชีต -> write-back ค่าเซลล์ไม่ถูกบล็อก (แตกต่างจาก error อื่นใน `write_workbook` ที่กลายเป็น `WorkbookBusy`)
-6. **openpyxl `insert_cols` / `insert_rows` ไม่เลื่อน DV** (เฉพาะ test path) ถ้า App ID ถูกแทรกก่อนคอลัมน์ Status DV เก่าจะค้างที่คอลัมน์เดิม; ไฟล์จริง (COM) Excel เลื่อนให้เอง ใน fixture App ID อยู่หลัง Status ทุกชีต จึงไม่กระทบ
-7. **`ComSheet.status_validation_ok` กับ DV ที่ครอบหลายคอลัมน์และกฎตรงพอดี** COM จะบอกว่าครบ (ไม่แยก) — ยอมรับ (snapshot check ก็ถือว่าครบเพราะครอบทั้งช่วง)
-8. **manual import (UI / cli) ถือ `sync_locked`** ไม่ซ่อมทันที: บันทึก setting แล้ว SyncThread ซ่อมใน `pull()` รอบ poll ถัดไป (`poll_s`, default 60 s) หรือเมื่อไฟล์เปลี่ยน — ตรง Q3 แต่ไม่ใช่ "ทันที" หลังกดปุ่ม
-9. **`tools/build_template.py`** ถ้าวันหลังสร้าง template ใหม่จากไฟล์จริงที่มี Status DV แล้ว JSON จะมี DV ของ Status ติดมา — `set_openpyxl_status_dv` ตัดซ้ำให้ (ไม่แก้ tool ในรอบนี้)
-10. **performance** `check_snapshot` อ่าน XML 3 ชีตด้วย iterparse ต่อ import (ไม่โหลดเซลล์ลง memory); ไม่เปิด Excel เมื่อครบ
-
----
-
-# 2026-12-09 — ช่วงวันที่ของโปรเจกต์ (date window) ต่อโปรเจกต์ ไม่ผูกกับค่าตายตัว / config.toml
-
-อ้างอิง: `docs/spec.md` section "2026-12-09 — Change request: ช่วงวันที่ของโปรเจกต์ (date window) ..." (W-1..W-8, AC-W1..AC-W24) ผู้ใช้อนุมัติตามข้อแนะนำทุกข้อ: **Q1** Import = P5 − 3 เดือน .. P95 + 3 เดือน (ต้องมี >= 10 วันที่) ไม่พอใช้สูตร Create, Create = เดือนที่สร้าง − 6 .. + 18 เดือน; **Q2** `[rules] date_window_*` ใช้แค่เติมค่าครั้งเดียวให้โปรเจกต์เดิม + โหมด single-file; **Q3** โปรเจกต์เดิมคงค่าที่ใช้อยู่ (ไม่คำนวณใหม่)
-
-## ภาพรวมแนวทาง
-1. **module ใหม่ `services/date_window.py`** รวมทุกอย่างของ window ที่เป็นของใหม่: คำนวณค่าเริ่มต้น (สูตร Create / สูตรจากข้อมูล), อ่านวันที่จาก workbook บน copy, เติมค่าโปรเจกต์เดิม (backfill) และ exception "นอก window" ที่ UI แปลได้ — `projects.py`, `edits.py`, `items.py`, `resolve.py` เรียกใช้ ไม่มี logic ซ้ำหลายที่
-2. **ตั้ง window ตอนสร้างแถวโปรเจกต์** `_new_project` (ทางเดียวของ create / import / import link) คำนวณ window แล้วใส่ใน `insert_project` dict เดียวกัน (transaction เดียว ไม่มี event เพิ่ม); migrate single-file ใส่ค่าจาก `base` ตรง ๆ
-3. **อ่านวันที่จากไฟล์ตอน Import ด้วยกติกาเดิมทั้งหมด** copy ไฟล์ (`copy_shared` แบบ `validate_workbook`) -> `read_sheets` -> `NORMALIZERS` ด้วย `SANITY = DateWindow(2000-01-01, 2099-12-31)` แล้วเก็บค่าจาก `item.fields[k]` และ `item.fields[k + "_history"]` ของทุก `k in DATE_FIELDS` — ได้เฉพาะ token ที่ parse ชัดเจน (ambiguous / bad / นอก sanity ถูกตัดไปเป็น problem โดย normalizer อยู่แล้ว) และใช้แถวชุดเดียวกับที่ import จะเห็นจริง (ข้าม group header, Grand Total, แถว Defect ว่าง) โดยไม่ต้องเขียน parser ใหม่ (AC-W7)
-4. **backfill ใน `projects.open_app_db(base)`** ทุกเส้นทางที่เปิด `app.db` ผ่านฟังก์ชันนี้: UI (`ui/app.py:215`, `ui/projects.py`), CLI ทุกคำสั่งที่ใช้โปรเจกต์ (`cli._pick_project`), `cli_project`, scheduled job (`run-daily` / `run-weekly --scheduled` ผ่าน `cli.main` -> `_pick_project`) และ `migrate_multi` — จึงครบ UI / CLI / scheduled job ในจุดเดียว และ `base` ที่ส่งเข้ามาคือ config.toml ของเครื่องนั้น (= ค่าที่โปรเจกต์ใช้อยู่จริง) `storage/sqlite_repo.py:45` สร้าง `AppDb` เพื่อ migrate schema อย่างเดียว ไม่ต้อง backfill (เปิดโปรเจกต์ทุกทางผ่าน `open_app_db` ก่อนเสมอ)
-5. **error นอก window** exception class ใหม่ที่ยังเป็น `EditError` / `ResolveError` เหมือนเดิม (caller เดิมและ `tests/test_sync.py::test_dates_outside_window_refused` (`match="window"`) ไม่กระทบ) แต่มี `field`, `value`, `start`, `end` ให้ UI แปลด้วย `t("proj.window_out", ...)` ผ่านตัวช่วยเดียว `error_text(exc)` (แบบเดียวกับ `AttachmentDirError` + `proj.att_<code>`)
-6. **อ่านใหม่หลังเปลี่ยน window (W-6)** Settings `_save` เมื่อ window เปลี่ยน -> `app.restart_sync()` (SyncThread ใหม่ได้ cfg ที่มี window ใหม่) -> งาน background `projects.reread_after_window(cfg, repo, editor)` = `run_import` ไฟล์เดิมแม้ sha เท่าเดิม
-
-### ผลการตรวจ importer กับ re-import ไฟล์เดิม (sha เดิม) — ข้อที่ pm ให้ยืนยัน
-**ไม่ต้องแก้ importer** `run_import` ไม่เทียบ sha (การข้ามไฟล์ที่ไม่เปลี่ยนอยู่ที่ `SyncService.pull` -> `file_changed()` เท่านั้น) เมื่อเรียกตรงด้วย window ใหม่:
-- `normalize` ให้ `item.fields[k]` = วันที่ (เดิม `NULL`) -> `_sync_sheet` เห็นเป็น `changed` -> `update_item` + audit (AC-W18 ค่ากลับมา)
-- `_sync_reviews`: key ของ review `(item_id, field, raw, "out_of_window", token)` ไม่อยู่ใน `current` แล้ว -> review ที่ `open` ถูก set เป็น `superseded` (ไม่อยู่ใน `open_reviews()`) = AC-W18; หด window -> problem ใหม่ -> `insert_review` + field เป็น `NULL` = AC-W19 (ถ้ามี review key เดียวกันที่ PMO resolve ไปแล้ว จะไม่สร้างซ้ำ = พฤติกรรมเดิม)
-- conflict `actual_after_planned` ไม่เกิดจากการอ่านซ้ำ เพราะต้องมี `baseline != raw` (ข้อความในเซลล์ไม่เปลี่ยน)
-- field ที่มี pending write-back / conflict เปิดอยู่ยังถูก freeze ตาม `_apply_sync_rules` เดิม (ถูกต้อง)
-สิ่งที่ขาดจริงคือ **ไม่มีใครเรียก import** หลังเปลี่ยน window (sha เท่าเดิม) และ **SyncThread ถือ cfg เก่า** (`AppController.open_project` สร้าง `SyncThread(ctx.cfg)` ครั้งเดียว) — แก้ใน Settings ตามข้อ 6
-
-เหตุผลที่เลือก `run_import` (channel `import`, editor = ผู้ที่บันทึก Settings) แทน `SyncService.pull(force=True)`: audit ของค่าที่กลับมาจะเป็น "Excel import" โดย PMO ที่เปลี่ยน window ไม่ใช่ "Edited in Excel (last saved by ...)" ที่ชี้ผิดคน ผลต่อ item / review เท่ากัน (spec W-6 ระบุ "เทียบเท่า" ไม่บังคับ method)
-
-## ไฟล์ที่สร้าง / แก้
-
-| ไฟล์ | สิ่งที่เปลี่ยน |
-|---|---|
-| `src/uat_tracker/services/date_window.py` (ใหม่) | ค่าคงที่, `month_start`, `month_end`, `window_for_create`, `window_from_dates`, `dates_in_workbook`, `backfill_windows`, `OutsideWindow` (mixin), `window_message`, `check_in_window` |
-| `src/uat_tracker/services/projects.py` | `open_app_db` เรียก `backfill_windows`; `_new_project(..., dates=())` ใส่ `window_start` / `window_end` ใน `insert_project`; `_import_file` อ่านวันที่ก่อนสร้าง; `reread_after_window` (ใหม่) |
-| `src/uat_tracker/services/migrate_multi.py` | `insert_project` (บรรทัด ~190) ใส่ `window_start` / `window_end` = `base.window_start` / `base.window_end` |
-| `src/uat_tracker/services/edits.py` | `OutsideWindowEditError(OutsideWindow, EditError)`; บรรทัด 95-98 ใช้ `check_in_window` |
-| `src/uat_tracker/services/items.py` | `_in_window` ใช้ `check_in_window(..., OutsideWindowEditError)` |
-| `src/uat_tracker/services/resolve.py` | `OutsideWindowResolveError(OutsideWindow, ResolveError)`; บรรทัด 67-69 ใช้ `check_in_window`; จุด re-wrap `EditError -> ResolveError` (บรรทัด ~148, ~157) คงข้อมูล window |
-| `src/uat_tracker/ui/i18n.py` | `proj.window_out` (ใหม่), `proj.window_note` (แก้), `proj.window_rereading` (ใหม่) |
-| `src/uat_tracker/ui/dialogs.py` | `error_text(exc) -> str` (ใหม่); 4 จุด `except (EditError, PermissionDenied)` ใช้ `error(self, error_text(exc))` |
-| `src/uat_tracker/ui/screens/conflicts.py` (2 จุด), `defects.py` (1), `history.py` (1) | `error(self, error_text(exc))` แทน `str(exc)` |
-| `src/uat_tracker/ui/screens/settings.py` | `_save` จำว่า window เปลี่ยน -> `_reread_after_window()` (ใหม่) |
-| `config.full.example.toml` | คอมเมนต์ใต้ `[rules]` (ค่า active คงเดิม, ASCII) |
-| `README.md` | แถว "Date window" (บรรทัด 55) |
-| `tests/test_date_window.py` (ใหม่, qa-tester) | AC-W1..W23 |
-| ไม่แตะ | `config.py` (default คงเดิม AC-K5 / AC-W13), `parsing/dates.py`, `services/normalize.py`, `services/importer.py`, `services/sync.py`, `services/review_suggest.py`, schema / migration SQL, `config.example.toml`, `config.demo.toml` |
-
-## Interface สำคัญ
-
-### `services/date_window.py` (ใหม่)
-```python
-from __future__ import annotations
-import calendar, logging
-from collections.abc import Sequence
-from datetime import date
-from pathlib import Path
-
-from ..config import Config
-from ..parsing.dates import DateWindow, fmt
-from ..storage.app_db import AppDb
-
-SANITY = DateWindow(date(2000, 1, 1), date(2099, 12, 31))   # ใช้ตอนอ่านวันที่เพื่อคำนวณ window เท่านั้น
-MIN_DATES = 10
-CREATE_MONTHS_BEFORE = 6
-CREATE_MONTHS_AFTER = 18
-DATA_MARGIN_MONTHS = 3
-P_LOW, P_HIGH = 5, 95                                        # percent (จำนวนเต็ม — ห้ามใช้ float, ดูด้านล่าง)
-SYSTEM_EDITOR = "system"
-
-def month_start(d: date, months: int = 0) -> date: ...       # วันที่ 1 ของเดือน (d + months เดือน)
-def month_end(d: date, months: int = 0) -> date: ...         # วันสุดท้ายของเดือน (d + months เดือน) ด้วย calendar.monthrange
-    # เลื่อนเดือนด้วย index = d.year * 12 + (d.month - 1) + months -> divmod(index, 12)
-
-def window_for_create(today: date) -> tuple[date, date]: ...
-    # (month_start(today, -6), month_end(today, +18))  AC-W1: 2026-12-09 -> 2026-06-01..2028-06-30;
-    # AC-W2: 2027-08-31 -> 2027-02-01..2029-02-28
-
-def window_from_dates(dates: Sequence[date], today: date) -> tuple[date, date]: ...
-    # len(dates) < MIN_DATES -> window_for_create(today)   (รวม 0 ค่า = Create; Create ส่ง dates=() มาทางนี้)
-    # s = sorted(dates); n = len(s); nearest-rank: rank(p) = (p * n + 99) // 100  (= ceil(p/100 * n) แบบ integer
-    #   — float 0.05 * 60 = 3.0000000000000004 จะ ceil ผิดเป็น 4)
-    # p5 = s[rank(P_LOW) - 1]; p95 = s[rank(P_HIGH) - 1]
-    # -> (month_start(p5, -3), month_end(p95, +3))
-    # AC-W4: 21 ค่า (20 ปกติ + 29/09/2028; 1/4/1900 ไม่นับเพราะนอก SANITY) -> rank 2 / rank 20 -> 2026-05-01..2027-06-30
-
-def dates_in_workbook(path: Path, header_overrides: dict | None = None) -> list[date]: ...
-    # read-only บน copy: TemporaryDirectory(ignore_cleanup_errors=True) + copy_shared(path, copy)
-    # defs = [with_overrides(sd, header_overrides or {}) for sd in SHEETS.values()]
-    # data = read_sheets(copy, defs); items = NORMALIZERS[name](data[name].rows, SANITY)
-    # เก็บ date.fromisoformat(v) จาก it.fields[k] (ถ้าไม่ว่าง) และทุกค่าใน it.fields[k + HISTORY_SUFFIX]
-    # สำหรับ k in DATE_FIELDS ที่มีใน it.fields  — นับทั้งค่าปัจจุบันและประวัติ (token ที่ชัดเจนทุกตัว ตาม W-2)
-    # exception ส่งต่อ (caller ตัดสินใจ)
-
-def backfill_windows(appdb: AppDb, base: Config, now: str) -> list[str]: ...
-    # W-3. คืน id ที่เติม. ตรวจก่อนด้วย SELECT (ไม่มี NULL -> return [] ไม่เปิด write transaction)
-    # with appdb.transaction(): อ่านซ้ำ projects(include_archived=True) ที่ window_start หรือ window_end เป็น NULL/""
-    #   ws = p["window_start"] or base.window_start.isoformat(); we = p["window_end"] or base.window_end.isoformat()
-    #   (เติมเฉพาะคอลัมน์ที่ว่าง = ค่าที่ project_config ใช้อยู่จริง)
-    #   appdb.update_project(id, window_start=ws, window_end=we)
-    #   appdb.log_event(ts=now, project_id=id, editor=SYSTEM_EDITOR, action="window", detail=f"{ws} .. {we} (migrated)")
-    # idempotent: รอบสองไม่มีแถว NULL -> ไม่มี event (AC-W11); โปรเจกต์ที่ตั้งแล้วไม่ถูกแตะ (AC-W9 C)
-
-class OutsideWindow(Exception):
-    """Mixin: a date outside the project's window. UI text: t('proj.window_out', ...)."""
-    field: str; value: str; start: date; end: date        # value = ISO date ที่ผู้ใช้ใส่
-    def __init__(self, field: str, value: str, start: date, end: date) -> None:
-        super().__init__(window_message(field, value, start, end))
-        self.field, self.value, self.start, self.end = field, value, start, end
-
-def window_message(field: str, value: str, start: date, end: date) -> str: ...
-    # EN สำหรับ CLI / log (ไม่ผ่าน i18n): f"{field}: {fmt(value)} is outside this project's date window "
-    # f"({fmt(start)} - {fmt(end)}). An Admin, PMO or User BU/PM can change the window in Settings > Project."
-    # มี "window" (test เดิม match="window"), มี "Settings", ไม่มี "config.toml"
-
-def check_in_window(cfg: Config, field: str, iso: str | None, exc_cls: type[OutsideWindow]) -> None: ...
-    # iso ว่าง -> ผ่าน; cfg.window_start.isoformat() <= iso <= cfg.window_end.isoformat() -> ผ่าน; ไม่งั้น raise exc_cls(field, iso, cfg.window_start, cfg.window_end)
-```
-`date_window.py` import `excel.reader`, `excel.sheets`, `services.normalize`, `domain.models` แบบ lazy ใน `dates_in_workbook` (กัน import วนกับ `projects.py` / `edits.py`)
-
-### `services/projects.py`
-```python
-def open_app_db(base: Config) -> AppDb:
-    appdb = AppDb(base.root_dir / "app.db")
-    try:
-        backfill_windows(appdb, base, now_iso())
-    except Exception:                    # sqlite busy ฯลฯ: ไม่ขวางการเปิดแอป; project_config ยัง fallback = base (ค่าเท่าเดิม)
-        log.warning("Could not set the date window of older projects", exc_info=True)
-    return appdb
-
-def _new_project(base, appdb, person, name, excel_path, action, detail, dates: Sequence[date] = ()) -> dict:
-    ts = now_iso()
-    ws, we = window_from_dates(dates, date.fromisoformat(ts[:10]))     # "วันที่สร้าง / นำเข้า" = ts เดียวกับ created_at
-    # insert_project({... เดิม ..., "window_start": ws.isoformat(), "window_end": we.isoformat()}) ใน transaction เดิม
-    # ไม่มี event "window" เพิ่ม (event "created" / "imported" และ detail เดิมไม่เปลี่ยน — test เดิมที่ตรวจรายการ event ผ่าน)
-
-# create_project: _new_project(..., dates=())   -> สูตร Create
-# _import_file (ทั้ง import_project และ import_project_link): หลัง validate / ตรวจชื่อซ้ำ / name ผ่านแล้ว
-#     dates = _workbook_dates(base, path)
-#     _new_project(..., dates=dates)
-
-def _workbook_dates(base: Config, path: Path) -> list[date]:
-    """dates_in_workbook(path, base.header_overrides); error ใด ๆ -> log.warning แล้วคืน [] (= สูตร Create)
-    ไม่ทำให้ import fail: ไฟล์ผ่าน validate แล้ว และการ import ครั้งแรกจะรายงานปัญหาของไฟล์เองตามเดิม"""
-
-def reread_after_window(cfg: Config, repo, editor: str) -> ImportResult | None:
-    """W-6: read the project's Excel file again with cfg's (new) window, even if the file did not change.
-    None = nothing read: no file set / file missing / reading paused (Clear project data)."""
-    # if cfg.excel_path is None or not Path(cfg.excel_path).exists() or repo.get_setting(S_PAUSED): return None
-    # return run_import(cfg, repo, editor=editor)        # channel import, force=False
-    # caller ถือ sync lock เอง (UI: sync_locked(cfg))
-```
-
-### `services/edits.py`, `items.py`, `resolve.py`
-```python
-# edits.py
-class OutsideWindowEditError(OutsideWindow, EditError):
-    pass
-# บรรทัด 95-98:  for f, v in new.items(): if f in DATE_FIELDS: check_in_window(cfg, f, v, OutsideWindowEditError)
-
-# items.py
-def _in_window(cfg, f, v):
-    if f in DATE_FIELDS:
-        check_in_window(cfg, f, v, OutsideWindowEditError)
-
-# resolve.py
-class OutsideWindowResolveError(OutsideWindow, ResolveError):
-    pass
-# บรรทัด 67-69: check_in_window(cfg, base, iso, OutsideWindowResolveError)   (field = base field ของ review)
-# จุด re-wrap `except EditError as exc: raise ResolveError(str(exc))` (resolve_conflict ~148, ~157):
-#     if isinstance(exc, OutsideWindow): raise OutsideWindowResolveError(exc.field, exc.value, exc.start, exc.end) from exc
-#     raise ResolveError(str(exc))
-```
-MRO: `OutsideWindow` และ `EditError` / `ResolveError` ต่างเป็น `Exception` ตรง ๆ -> `class X(OutsideWindow, EditError)` ใช้ได้; `__init__` ของ mixin เรียก `super().__init__(msg)` ครั้งเดียว
-
-### UI
-```python
-# ui/dialogs.py
-def error_text(exc: BaseException) -> str:
-    """Translated text for errors that carry data (window); anything else: str(exc) as before."""
-    from ..services.date_window import OutsideWindow
-    if isinstance(exc, OutsideWindow):
-        from .screens.conflicts import field_label           # lazy: กัน import วน dialogs <-> screens
-        return t("proj.window_out", field=field_label(exc.field), date=fmt(exc.value),
-                 start=fmt(exc.start), end=fmt(exc.end))
-    return str(exc)
-```
-จุดที่เปลี่ยน `error(self, str(exc))` -> `error(self, error_text(exc))`: `ui/dialogs.py:282, 328, 360, 417`, `ui/screens/conflicts.py:197, 260`, `ui/screens/defects.py:199`, `ui/screens/history.py:138` (ข้อความ error อื่นเหมือนเดิมทุกตัวอักษร เพราะคืน `str(exc)`)
-
-```python
-# ui/screens/settings.py  _save (ส่วนที่เปลี่ยน)
-window_changed = False
-if (ws, we) != (cfg.window_start, cfg.window_end):
-    projects.set_window(...); self.ctx.base_cfg = projects.project_config(...)    # เดิม
-    window_changed = True
-save_settings(...); ... (เดิม)
-self.api_key.clear()
-self.ctx.reload_cfg()
-if window_changed:
-    return self._reread_after_window()            # info("set.saved") + refresh_all ย้ายไปทำหลังอ่านเสร็จ
-info(self, t("set.saved")); self.ctx.refresh_all()  # เดิม (ไม่เปลี่ยน window -> ไม่มี import / restart: AC-W20, AC-12)
-
-def _reread_after_window(self):
-    app, cfg, editor = self.ctx.app, self.ctx.cfg, self.ctx.editor
-    app.restart_sync()                            # SyncThread ใหม่ใช้ cfg ที่มี window ใหม่ (ปิดช่อง cfg เก่าของ B2)
-    def job():
-        with project_repo(cfg) as repo, sync_locked(cfg):
-            return projects.reread_after_window(cfg, repo, editor)
-    def done(_res):  info(self, t("set.saved")); self.ctx.refresh_all()
-    def failed(exc): error(self, friendly(exc)); self.ctx.refresh_all()   # window บันทึกแล้ว; อ่านใหม่ได้ด้วย Import from Excel
-    return run_in_worker(self, t("proj.window_rereading"), job, done, failed, name="window-reread")
-```
-
-### i18n (W-8) — `ui/i18n.py`
-| key | EN | TH |
-|---|---|---|
-| `proj.window_out` (ใหม่) | `{field}: {date} is outside this project's date window ({start} - {end}). An Admin, PMO or User BU/PM can change the window in Settings > Project.` | `{field}: {date} อยู่นอกช่วงวันที่ของโปรเจกต์นี้ ({start} - {end}) ให้ Admin, PMO หรือ User BU/PM แก้ช่วงวันที่ได้ที่ Settings > โปรเจกต์` |
-| `proj.window_note` (แก้) | `Set automatically when the project was created or imported. Dates outside this window go to the PMO review queue; widen it if the project runs longer.` | `ตั้งให้อัตโนมัติตอนสร้างหรือนำเข้าโปรเจกต์ วันที่นอกช่วงนี้จะถูกส่งเข้าคิวตรวจของ PMO ถ้าโปรเจกต์ยาวกว่านี้ให้ขยายช่วง` |
-| `proj.window_rereading` (ใหม่) | `Reading the Excel file again with the new date window…` | `กำลังอ่านไฟล์ Excel ใหม่ด้วยช่วงวันที่ใหม่…` |
-
-placeholder ตรงกันทั้งสองภาษา (`{field}`, `{date}`, `{start}`, `{end}`); `settings.py:195` ใช้ `label(t("proj.window_note"), "muted", wrap_text=True)` (ข้อความยาวขึ้น)
-
-### เอกสาร (W-7)
-`config.full.example.toml` แทนบรรทัด 17 (คอมเมนต์เดียวใต้ `[rules]`) ด้วย (ASCII, ค่า 2 บรรทัดถัดไปคงเดิม):
-```toml
-# Each project has its own date window, set in the app (Settings > Project) when the project is created
-# or imported. These two values are only used once, for older projects that have no window yet, and when
-# the app runs without projects (single-file mode). Dates outside the window go to the PMO review queue.
-```
-`README.md:55`:
-`| Date window | Each project has its own date window: set automatically when the project is created or imported, and changed in Settings > Project (Admin, PMO or User BU/PM). A date outside it goes to review. This catches `29/09/2027`, `1/4/1900` and dates that Excel already swapped. |`
-
-## Data model / schema
-ไม่เปลี่ยน schema (คอลัมน์ `project.window_start` / `window_end` เดิมจาก `001_app.sql`) ไม่มี migration SQL ใหม่
-- หลังงานนี้ทุกแถว `project` มี window (สร้างใหม่: ตอน insert; เดิม: backfill ครั้งแรกที่เปิด `app.db`) — `project_config` ยัง fallback เป็น `base` เมื่อว่าง (เผื่อ backfill ล้ม) และค่าใน `app.db` ชนะเสมอ (AC-W12 ไม่ต้องแก้โค้ด)
-- `project_event` ใหม่: action `"window"`, editor `"system"`, detail `"<start> .. <end> (migrated)"` เฉพาะโปรเจกต์ที่ถูก backfill
-- `Config` / `load_config` ไม่เปลี่ยน (AC-W13)
-
-## แนวทาง test (qa-tester)
-- ไฟล์ใหม่ `tests/test_date_window.py`; ข้อมูลสมมติ (`App-A`, `Tester One`, `pmo@example.com`, `<Company>`, `Contoso`); `tmp_path` ทุกอย่าง
-- "วันนี้": `monkeypatch.setattr("uat_tracker.services.projects.now_iso", lambda: "2026-12-09T10:00:00+07:00")` (วันที่สร้าง / นำเข้ามาจาก ts นี้)
-- workbook ของ AC-W3 / W4 / W5 / W7: `conftest.build_workbook(path, uat=[...], tp=[...], defects=[...])` ใส่วันที่ใน `uat_row(..., start=..., finish=...)` และ TP / Defect (นับจำนวนวันที่ให้ตรงตามที่ AC กำหนด รวมทุกชีต) ห้ามใช้ `UAT_ROWS` / `TP_ROWS` / `DEF_ROWS` default (มีวันที่ปน)
-- AC-W6: fake `SyncedLibrary` / monkeypatch `sharepoint_link.synced_libraries` แบบ `tests/test_excel_link.py`
-- AC-W8: ต่อยอด test migrate ใน `tests/test_projects.py:~303` (ข้อมูล single-file ใน `tmp_path`, `base` ที่ window `2026-08-01..2027-12-31`)
-- AC-W9..W11: `AppDb(path)` ใส่แถวด้วย `insert_project` (ไม่มี window) + 1 แถวที่ตั้งแล้ว + 1 แถว archived แล้วเรียก `projects.open_app_db(base)` สองครั้ง; AC-W10 ด้วย `load_config` ของไฟล์ toml ที่มี `[rules]`
-- AC-W14 / W15: `edit_item`, `add_task` / `add_application` / `add_defect`, `resolve_review` (review `out_of_window` จาก import ของ cfg fixture) -> `pytest.raises(EditError)` / `ResolveError`, `isinstance(exc, OutsideWindow)`, ตรวจ `exc.field/value/start/end`, `"Settings" in str(exc)`, `"config.toml" not in str(exc)` และค่าใน DB ไม่เปลี่ยน
-- AC-W16 / W17: `set_lang("th")` / `("en")` + `error_text(exc)` (หรือ `t("proj.window_out", ...)`) ตรวจ `01-Aug-2026`, `31-Mar-2027`, `Settings > Project` (EN); วน key 3 ตัว ตรวจไม่ว่าง + `string.Formatter().parse` placeholder เท่ากัน
-- AC-W18 / W19 service: import ด้วย window เดิม -> `projects.set_window` -> `cfg = apply_overrides(project_config(...), repo)` -> `reread_after_window(cfg, repo, "PMO <pmo@example.com>")` ไม่แก้ไฟล์ (ตรวจ sha ไฟล์เท่าเดิม) -> ค่า field + `repo.open_reviews()`; UI: Settings `_save` ด้วย fake app (`restart_sync` spy) + `wait_for_workers()` แบบ test UI เดิม
-- AC-W20: spy `projects.reread_after_window` / `run_import` / `SyncService.pull` และ `restart_sync` -> ไม่ถูกเรียกเมื่อ window เท่าเดิม
-- AC-W23: อ่านทุกไฟล์ `src/uat_tracker/services/*.py` ไม่มี `change the window in config.toml`
-
-## ความเสี่ยงและผลกระทบ
-1. **(ต้องอนุมัติก่อน T67) test เดิมที่จะ fail เพราะ AC-W21:** `tests/test_short_config.py::test_old_long_embedded_matches_full_reference` เทียบ `OLD_LONG` (string ฝังใน test, บรรทัด 51 คือคอมเมนต์ `[rules]` เดิม) กับ `config.full.example.toml` ตั้งแต่บรรทัด 3 ทุกตัวอักษร — แก้คอมเมนต์ตาม W-7 แล้ว test นี้ fail แน่นอน **ข้อเสนอ:** qa-tester แก้เฉพาะบรรทัดคอมเมนต์ `[rules]` ใน `OLD_LONG` ให้ตรงไฟล์ใหม่ (test ยังคุมว่าส่วนอื่นเท่าเดิม และ `test_ac_k6_full_reference_equals_defaults` ยังผ่านเพราะค่า active ไม่เปลี่ยน) — AC-W24 บอกให้รายงานก่อนแก้ test เดิม
-2. **test เดิมที่สร้าง / นำเข้าโปรเจกต์ผ่าน service จะได้ window ใหม่** (เดิม `NULL` -> ใช้ `WINDOW` ของ conftest): create = อิงวันที่จริงของเครื่อง (วันนี้ -> 2026-06-01..2028-06-30) ทำให้วันที่ใน fixture เช่น `29/09/2027` อยู่ "ใน" window ของโปรเจกต์ที่ create; import = คำนวณจากวันที่ใน fixture (`UAT_ROWS` ฯลฯ ส่วนใหญ่ Sep-Nov 2026 -> ประมาณ 2026-06..2027-02) — test เดิมใน `test_projects.py`, `test_excel_link.py`, `test_ui_relink_link.py`, `test_status_dropdown.py`, `test_t15_template_docs.py`, `test_link_other_org.py` ที่ตรวจจำนวน review / ค่าวันที่หลัง create / import อาจเปลี่ยน grep เบื้องต้นไม่พบ test ที่ตรวจ `out_of_window` ในเส้นทางโปรเจกต์ (`out_of_window` มีเฉพาะ `test_import.py` / `test_sync.py` ที่ใช้ `cfg` fixture ตรง ๆ ไม่ผ่าน `project_config`) แต่ต้องรันจริงใน T68 ถ้า fail ให้รายงานหัวหน้าก่อนแก้
-3. **B2 (AC-8..AC-12) ของ section "Sync bug fixes"** ไม่พบ test ชื่อ / คำอธิบาย B2 / `set_window` ใน `tests/` และโค้ดปัจจุบัน SyncThread ถือ cfg ตอนเปิดโปรเจกต์ (window ไม่อัปเดตหลังเปลี่ยนใน Settings) — งานนี้แก้เฉพาะเส้นทาง Settings (restart sync เมื่อ window เปลี่ยน) หัวหน้าควรยืนยันว่า test AC-8..AC-12 ที่ AC-W24 อ้างถึงมีอยู่จริงหรือไม่ (ถ้าไม่มี AC-W24 ส่วนนั้นตรวจได้แค่ "test ที่มีอยู่ผ่าน")
-4. **SyncBusy ระหว่างอ่านใหม่** (sync กำลังเขียน Excel / ซ่อม dropdown ถือ lock) -> window บันทึกแล้วแต่ยังไม่อ่านใหม่ แสดง `sync.busy_retry` เดิม; ผู้ใช้กด "Import from Excel" (UAT Plan) ได้ หรือรอไฟล์เปลี่ยน — ไม่ retry อัตโนมัติ (นอก spec)
-5. **โปรเจกต์ที่ paused (Clear project data) / ไฟล์หาย / ยังไม่มีไฟล์** -> ไม่อ่านใหม่ (`reread_after_window` คืน `None`) window ใหม่มีผลตอน Import from Excel / Relink ครั้งถัดไป
-6. **audit ของค่าที่กลับมา** เป็น channel `import`, reason "Excel import", editor = ผู้บันทึก Settings (ไม่ใช่ "Edited in Excel") — ตั้งใจ (ดูเหตุผลด้านบน); sync log ไม่มีบรรทัด `pull` สำหรับการอ่านนี้ (เหมือนปุ่ม Import from Excel ใน banner)
-7. **backfill ทุกครั้งที่เปิด `app.db`** ปกติเป็น SELECT อย่างเดียว เขียนเฉพาะเมื่อมีแถวว่าง; `BEGIN IMMEDIATE` รอ lock ได้ถึง busy timeout — ล้มเหลว -> log warning และทำงานต่อด้วย fallback เดิม (พฤติกรรมเท่าเดิม) แล้วลองใหม่รอบถัดไป; หลายเครื่อง (app.db แยกกัน) backfill แยกด้วย config ของเครื่องนั้น (ตาม spec)
-8. **Import อ่านไฟล์เพิ่มอีกรอบ** (copy + `read_sheets` + normalizer) ไฟล์ใหญ่ / OneDrive ช้าจะใช้เวลาเพิ่มในขั้น import โปรเจกต์ (UI รันใน worker อยู่แล้ว) อ่านล้ม -> ใช้สูตร Create + warning ใน log (ไม่ขวาง import); ไม่แตะไฟล์จริง
-9. **นับทั้งค่าปัจจุบันและประวัติ** (เช่น `10/10/2026 => 15/10/2026`) ตาม W-2 "token ที่ได้ค่าวันที่ชัดเจน" — ไฟล์ที่เลื่อนวันหลายรอบจะมีน้ำหนักของประวัติด้วย (P5 / P95 กันค่าโดดอยู่แล้ว)
-10. **แถวที่ window ว่างแค่คอลัมน์เดียว** (แก้ DB ด้วยมือเท่านั้น) backfill เติมเฉพาะคอลัมน์ที่ว่างด้วยค่า `base` = ค่าที่ใช้อยู่จริง ถ้าผลได้ start > end จะคงไว้ตามจริง (เหมือนพฤติกรรมเดิม) — ไม่ใส่ logic แก้เพิ่ม
-11. **`proj.window_note` ยาวขึ้น** ต้องเปิด `wrap_text` ใน Settings ไม่เปลี่ยนหน้าตาอื่น
-
----
-
 # Live contract — Database Connector handoff (Round 22, เสร็จ 798bdcb; เหลือ E2E T85)
 
 รายละเอียดเต็ม (discovery, design, i18n, test) ดูย้อนหลัง: `git show 798bdcb:docs/design.md`
@@ -1287,3 +338,254 @@ placeholder ตรงกันทั้งสองภาษา (`{field}`, `{da
 - **ACK:** `{"request_id","status"}` status ∈ `ok`/`not_found`/`ambiguous`/`profile_mismatch`/`invalid`/`busy`; `request_id: null` + `invalid` → `INVALID`; id ไม่ตรง/parse ไม่ได้/เกิน 4096 bytes/ไม่มี ACK แล้ว pipe ปิด → `BAD_REPLY`; ไม่มีผล execution กลับมา
 - **Timeouts:** connect 2 s, startup deadline 10 s (retry ทุก 0.5 s), ACK ฝั่ง client 5 s (ไม่มี ACK = `ACK_TIMEOUT` ผลไม่ทราบ ไม่ถือว่าสำเร็จ); Connector ตอบภายใน ≤ 3.5 s
 - **Connect / launch:** `ERROR_PIPE_BUSY` (231) → `WaitNamedPipeW` + retry ภายใน timeout; busy แล้วหาย (231 → 2) = `CONNECT_FAILED` ไม่ launch; **เฉพาะ `ERROR_FILE_NOT_FOUND` (2) ครั้งแรก** → ตรวจ path (`None` = `NO_PATH`, ไม่มีไฟล์/ไม่ใช่ `.exe` = `PATH_NOT_FOUND`) → `Popen([exe], shell=False)` detached ครั้งเดียว ไม่มี argument → retry ถึง deadline (`START_TIMEOUT`); launcher error = `LAUNCH_FAILED`
+
+---
+
+# 2026-12-11 — Round 23: Database Connector — จับคู่ application กับ Group
+
+> Spec: `docs/spec.md` section เดียวกัน (อนุมัติ 2026-12-11, AC-G1..AC-G32, D23-1..6). ต่อยอด "Live contract" ข้างบน: pipe, owner check, timeouts, launch rules, ACK **ไม่เปลี่ยน** เปลี่ยนเฉพาะที่เขียนไว้ที่นี่
+
+## ภาพรวมแนวทาง
+- **Planning Progress (A):** เพิ่ม mapping `collapse(application) -> (profile_name, group_name)` ใน `app.db` (migration 005) + path ของ exe ในตาราง `settings` เดิม (key `connector.path`, ไม่ต้องมี migration) ตัวอ่าน `script_groups.json` แบบ read-only เป็น service pure (ไม่มี Qt) แยกไฟล์; dialog เลือก group เป็นไฟล์ UI ใหม่; `connector_handoff.py` ขยาย `HandoffTarget.script_name` เป็น optional (None = group-only) โดย request แบบมี script ยัง encode เหมือนเดิมทุก byte; หน้า Test Progress เปลี่ยน logic ปุ่ม + เพิ่มบรรทัดข้อมูลและปุ่ม "Change group"
+- **Database Connector (C):** `handoff_protocol.py` ทำให้ `script_name` optional และแทน `resolve_script_target` ด้วย `resolve_handoff_target` ที่หา group ใน profile ที่ขอ (ไม่ใช่ profile ปัจจุบัน) และบอก `switch_profile`; `database_connect_gui.py` สลับ profile ผ่าน `on_profile_selected` เดิม แล้วเลือก group (ไม่เลือก script ถ้า group-only)
+- เหตุผล: ใช้ของเดิมให้มากที่สุด (`settings` table, `lookup_key`, `launcher_problem` / `resolve_launcher`, `hand_off`, ขั้นตอนสลับ profile ของ Connector); ไม่มี protocol version ใหม่ (D23-5) Connector รุ่น Round 22 จะตอบ `invalid` กับ request group-only (`missing_field`) ซึ่ง Planning Progress แปลเป็นข้อความ "Connector อาจเป็นรุ่นเก่า" (AC-G23)
+
+## ไฟล์ที่สร้าง / แก้
+
+### A. Planning Progress (repo นี้)
+| ไฟล์ | หน้าที่ |
+|---|---|
+| `src/uat_tracker/storage/migrations_app/005_connector_group.sql` (ใหม่) | ตาราง `connector_group` |
+| `src/uat_tracker/storage/app_db.py` | `connector_group()` / `set_connector_group()` + ค่าคงที่ `CONNECTOR_PATH_KEY` |
+| `src/uat_tracker/services/connector_groups.py` (ใหม่) | อ่าน `script_groups.json` ข้าง exe (read-only), กติกา pre-select, filter |
+| `src/uat_tracker/services/connector_handoff.py` | `script_name` optional, `choose_target()`, `connector_exe_path()`, `message_key(..., group_only)` |
+| `src/uat_tracker/ui/connector_dialog.py` (ใหม่) | `GroupPickerDialog` |
+| `src/uat_tracker/ui/screens/test_progress.py` | ปุ่ม / บรรทัดข้อมูล / Change group / flow |
+| `src/uat_tracker/ui/i18n.py` | key ใหม่ TH/EN + ปรับข้อความ `tp.connector_no_map`, `conn.profile_mismatch` |
+| `README.md` | หัวข้อ "Database Connector handoff" |
+| tests (QA): `tests/test_connector_groups.py` (ใหม่), `tests/test_ui_connector_group.py` (ใหม่), ปรับ `tests/test_ui_connector.py`, `tests/test_ui_connector_qa.py`, `tests/test_connector_handoff.py` เฉพาะจุดที่ขัด AC-G19 / key ใหม่ | |
+
+### C. Database Connector (`%USERPROFILE%\OneDrive - <Company>\Desktop\OFSAA\automate\database_connect_gui\`)
+| ไฟล์ | หน้าที่ |
+|---|---|
+| `handoff_protocol.py` | `REQUIRED_FIELDS`, `script_name` optional, `ResolvedTarget`, `resolve_handoff_target()` (แทน `resolve_script_target` / `ResolvedScriptTarget`) |
+| `database_connect_gui.py` | import ใหม่, `_apply_handoff_request` (สลับ profile + group-only), `select_target` / `refresh_scripts` ใน `show_script_groups_dialog`, ข้อความ log, `_report_handoff(note)` |
+| `handoff_windows.py` | ไม่แก้ (ใช้ `parse_handoff_request` / `HandoffRequest` เดิม) |
+| tests (QA): `tests/test_handoff_group.py` (ใหม่) + ปรับ `tests/test_handoff_protocol.py`, `tests/test_handoff_protocol_qa.py`, `tests/test_handoff_dispatch.py`, `tests/test_handoff_e2e.py`, `tests/test_handoff_qa.py` | |
+| `dist/DatabaseConnector_<YYYY-MM-DD>/` (ใหม่, gitignored) | exe ใหม่ + `db_profiles.json` + `script_groups.json`; **ไม่แตะ** `dist/DatabaseConnector_2026-12-03/` |
+
+> repo Connector ใช้ **unittest** (ไม่มี pytest บนเครื่องนั้น ตาม `.claude/CLAUDE.md` ของ repo นั้น): `python -m unittest discover -s tests -p "test_*.py"` ไม่มีไฟล์ `.spec` / build script (`*.spec` อยู่ใน `.gitignore`) จึงกำหนดคำสั่ง build ไว้ใน T97
+
+## Interface สำคัญ — A
+
+```python
+# storage/migrations_app/005_connector_group.sql
+CREATE TABLE IF NOT EXISTS connector_group (
+    app_key      TEXT PRIMARY KEY,      -- lookup_key(application) = collapse(cell_text(application))
+    profile_name TEXT NOT NULL,         -- exact จาก script_groups.json (ไม่ trim)
+    group_name   TEXT NOT NULL
+);
+
+# storage/app_db.py
+CONNECTOR_PATH_KEY = "connector.path"   # settings.value = path ที่เลือกผ่าน Browse… (str)
+
+class AppDb:
+    def connector_group(self, app_key: str) -> tuple[str, str] | None: ...          # (profile_name, group_name)
+    def set_connector_group(self, app_key: str, profile_name: str, group_name: str) -> None:
+        """INSERT ... ON CONFLICT(app_key) DO UPDATE — 1 แถวต่อ app_key (AC-G15)"""
+    # path: get_setting(CONNECTOR_PATH_KEY) / set_setting(CONNECTOR_PATH_KEY, str(path)) ของเดิม
+```
+
+```python
+# services/connector_groups.py  (pure, ไม่ import Qt)
+SCRIPT_GROUPS_FILE = "script_groups.json"
+
+class GroupListStatus(str, Enum):
+    OK = "ok"; NO_PATH = "no_path"; PATH_NOT_FOUND = "path_not_found"
+    NO_FILE = "no_file"; UNREADABLE = "unreadable"; EMPTY = "empty"
+
+@dataclass(frozen=True)
+class ConnectorGroup:
+    profile_name: str
+    group_name: str
+    script_count: int
+
+@dataclass(frozen=True)
+class GroupList:
+    status: GroupListStatus
+    groups: tuple[ConnectorGroup, ...] = ()
+
+def read_groups(exe_path: Path | None) -> GroupList: ...
+def name_matches(group: ConnectorGroup, text: str) -> bool:          # text.casefold() in group_name.casefold() (AC-G8)
+def preselect_index(groups: Sequence[ConnectorGroup], application: str | None,
+                    current: tuple[str, str] | None = None) -> int | None: ...
+```
+- `read_groups` (AC-G1..G6, ไม่ raise): `launcher_problem(exe_path)` ของ `connector_handoff` → `NO_PATH` / `PATH_NOT_FOUND`; ไฟล์ = `resolve_launcher(exe_path).parent / SCRIPT_GROUPS_FILE` (โฟลเดอร์เดียวกับที่ `launch_connector` ใช้ = `APP_DIR` ของ exe frozen); ไม่มีไฟล์ / ไม่ใช่ไฟล์ → `NO_FILE`; อ่านด้วย `path.read_bytes()` เท่านั้น (ไม่ open แบบเขียน, ไม่แตะ mtime — AC-G4); `OSError` / `UnicodeDecodeError` (decode `"utf-8"`) / `ValueError` / `RecursionError` / ราก JSON ไม่ใช่ dict หรือ list / dict ที่ `groups` ไม่ใช่ list → `UNREADABLE`; กติกา group เหมือน Connector `load_script_groups`: `groups = data.get("groups", [])` ถ้าเป็น dict, ไม่งั้น `data`; เก็บเฉพาะ item ที่เป็น dict และ `name` เป็น str ที่ `strip()` ไม่ว่าง **และ** `profile` เป็น str ที่ `strip()` ไม่ว่าง (ดูความเสี่ยง R5); `script_count = len(scripts)` ถ้า `scripts` เป็น list ไม่งั้น 0; ค่า `profile` / `name` เก็บ exact; ไม่เก็บ / ไม่ log field อื่น (AC-G3); เหลือ 0 → `EMPTY`; **ไม่ log อะไรเลย**
+- `preselect_index` (AC-G9 / G10): ถ้า `current` ตรง `(profile_name, group_name)` ของรายการใด → index นั้น; ไม่งั้น `key = lookup_key(application)` ว่าง → None; รายการแรกที่ `collapse(group_name) == key`; ไม่มี → รายการแรกที่ `key in collapse(group_name)` หรือ `collapse(group_name) in key` (เฉพาะ `collapse(group_name)` ไม่ว่าง); ไม่มี → None
+
+```python
+# services/connector_handoff.py (เพิ่ม/แก้)
+@dataclass(frozen=True)
+class HandoffTarget:
+    profile_name: str
+    group_name: str
+    script_name: str | None = None          # None = group-only (Round 23)
+
+    @property
+    def group_only(self) -> bool: return self.script_name is None
+
+def encode_request(target: HandoffTarget, request_id: str) -> bytes:
+    """group-only: {"version","request_id","profile_name","group_name"} (4 field, ไม่มี key script_name);
+    มี script: 5 field ลำดับและ byte เหมือน Round 22 ทุกตัว (AC-G22)"""
+
+def connector_exe_path(stored: str | None, conn: ConnectorConfig) -> Path | None:
+    """app.db (stored ไม่ว่างหลัง strip -> Path(stored)) ชนะ config.toml connector_path (AC-G6).
+    ค่าเดียวนี้ใช้ทั้ง read_groups และ hand_off"""
+
+def choose_target(stored: tuple[str, str] | None, conn: ConnectorConfig,
+                  application: str | None) -> tuple[HandoffTarget | None, str]:
+    """('app_db') HandoffTarget(p, g) group-only ถ้ามี stored; ไม่งั้น ('config') target_for(conn, application)
+    แบบ Round 22; ไม่มีทั้งคู่ -> (None, '') (D23-4, AC-G22)"""
+
+GROUP_MESSAGE_OUTCOMES = (Outcome.OK, Outcome.NOT_FOUND, Outcome.AMBIGUOUS,
+                          Outcome.PROFILE_MISMATCH, Outcome.INVALID)
+def message_key(outcome: Outcome, group_only: bool = False) -> str:
+    """group_only และ outcome อยู่ใน GROUP_MESSAGE_OUTCOMES -> 'conn.group.<outcome>'; ไม่งั้น 'conn.<outcome>' เดิม"""
+```
+- `hand_off`, `_run`, transport, launcher, timeouts, log 1 บรรทัด — **ไม่แก้** (AC-G24)
+- `target_for`, `find_mapping`, `lookup_key` — ไม่แก้
+
+```python
+# ui/connector_dialog.py
+class GroupPickerDialog(QDialog):
+    def __init__(self, appdb: AppDb, conn: ConnectorConfig, application: str,
+                 current: tuple[str, str] | None = None, parent: QWidget | None = None): ...
+    combo: QComboBox          # editable, insertPolicy NoInsert; model = QStandardItemModel ผ่าน QSortFilterProxyModel
+    message: QLabel           # ข้อความสถานะ (AC-G11 / G12) ซ่อนเมื่อ OK
+    browse_btn: QPushButton   # "Browse…" ใช้ได้ทุกสถานะ
+    ok_btn: QPushButton
+    def reload(self) -> None              # read_groups(connector_exe_path(appdb.get_setting(CONNECTOR_PATH_KEY), conn))
+    def set_filter(self, text: str) -> None   # ผูกกับ lineEdit.textEdited; ใช้ name_matches
+    def visible_groups(self) -> list[ConnectorGroup]
+    def selected(self) -> ConnectorGroup | None
+```
+- แต่ละ item: ข้อความหลัก = `group_name`, ข้อความรอง `t("conn.pick_secondary", n=script_count, profile=profile_name)` วาดเป็นบรรทัดที่สองด้วย `QStyledItemDelegate` เล็ก ๆ (หรือ role ข้อมูล + delegate) และแสดงซ้ำใน label ใต้ combo สำหรับรายการที่เลือก; group ชื่อซ้ำต่าง profile = คนละ item (AC-G7)
+- `selected()` คืนค่าเฉพาะเมื่อ index ปัจจุบันชี้ item จริง **และ** ข้อความใน lineEdit เท่ากับ `group_name` ของ item นั้น (พิมพ์ค้างไว้ไม่นับ); `ok_btn` enabled ⇔ `selected() is not None` (AC-G9 OK disabled เมื่อไม่ pre-select)
+- `reload`: สถานะ `no_path` / `path_not_found` / `no_file` → `t("conn.pick_missing")`; `unreadable` → `t("conn.pick_unreadable")`; `empty` → `t("conn.pick_empty")`; combo ว่าง, OK disabled (ข้อความไม่มี path / เนื้อหาไฟล์ — AC-G12); `ok` → เติมรายการ + `preselect_index(groups, application, current)`
+- Browse…: `QFileDialog.getOpenFileName(self, t("conn.pick_browse_title"), "", "DatabaseConnector (*.exe)")`; เลือกแล้ว → `appdb.set_setting(CONNECTOR_PATH_KEY, path)` ทันที แล้ว `reload()` (AC-G11); ยกเลิก → ไม่ทำอะไร
+- OK = `accept()`, Cancel / ปิด = `reject()`; **dialog ไม่เขียน mapping** (screen เขียนหลัง accept) → Cancel ไม่เขียน `app.db` ยกเว้น path ที่ Browse ไว้ (AC-G13)
+
+### Test Progress screen (`ui/screens/test_progress.py`)
+- import `GroupPickerDialog` เป็นชื่อในโมดูล (ให้ test monkeypatch `tp_mod.GroupPickerDialog` ได้) + `choose_target`, `connector_exe_path`, `lookup_key`, `CONNECTOR_PATH_KEY`
+- widget ใหม่: แถวใต้ `top` (เพิ่ม `QHBoxLayout` ที่ `self.lay` index 1): `self.conn_info = label("", "muted")` + `self.conn_change_btn = button("")` ("Change group") + stretch; `conn_btn` อยู่ที่เดิมใน `top`
+- `_appdb() -> AppDb | None` = `getattr(getattr(self.ctx, "app", None), "appdb", None)` (โปรแกรมจริงมีเสมอ; ไม่มี = headless/test เก่า → ทำงานแบบ Round 22: ปุ่ม enabled เฉพาะเมื่อมี mapping ใน config, Change group disabled)
+- `_connector_state() -> tuple[str | None, HandoffTarget | None, str]` = (application ของแถวที่เลือก หรือ None, target, source) ใช้ `_selected_row_id()` เดิม + `choose_target(appdb.connector_group(lookup_key(app)) if appdb else None, cfg.connector, app)`
+- `_update_conn_btn()` (AC-G19, G25): application ว่าง/ไม่มีแถว → ปุ่ม disabled + tooltip `tp.select` เดิม, บรรทัดว่าง, Change group disabled; มี application → ปุ่ม enabled (ไม่สน mapping) เว้นแต่ `_conn_running` หรือ (ไม่มี appdb และไม่มี target); tooltip/บรรทัดตาม source: `app_db` → `tp.conn_line_group` / `tp.connector_tip_group`; `config` → `tp.conn_line_config` / `tp.connector_tip` เดิม; ไม่มี → `tp.conn_line_none` / `tp.connector_no_map` (ข้อความใหม่); Change group enabled ⇔ มี application + มี appdb + ไม่ running; ใช้ชื่อบรรทัดแรกของ application เหมือน `tp.connector_no_map` เดิม
+- `_open_connector()` (AC-G20..G22): running → return; target มี → `_send(target)` ไม่เปิด dialog; ไม่มี → `_pick_and_send(application, current=None)`
+- `_change_group()` (AC-G26, G10): `_pick_and_send(application, current=(target.profile_name, target.group_name) if target else None)`
+- `_pick_and_send(application, current)`: `dlg = GroupPickerDialog(appdb, cfg.connector, application, current, self)`; `exec()` ไม่ accept หรือ `selected()` None → return (ไม่เขียน ไม่ส่ง); OK → `appdb.set_connector_group(lookup_key(application), g.profile_name, g.group_name)` → `_update_conn_btn()` → `_send(HandoffTarget(g.profile_name, g.group_name))`
+- `_send(target)`: เนื้อหาเดิมของ `_open_connector` (running flag, `_conn_target`, `run_in_worker(..., name="connector")`) แต่ `path = connector_exe_path(appdb.get_setting(CONNECTOR_PATH_KEY) if appdb else None, cfg.connector)`
+- `_connector_message(outcome)`: `t(message_key(outcome, tg.group_only), profile=..., group=..., script=tg.script_name or "")`
+- ไม่แตะ repo / Excel / `refresh_all` / `config.toml` (AC-G18); ไม่ audit
+
+### i18n (TH/EN ครบทุก key — AC-G31)
+| key | EN (สรุป) | หมายเหตุ |
+|---|---|---|
+| `tp.conn_change` | "Change group" | ปุ่ม |
+| `tp.conn_line_group` | "{app} opens group {group} (profile {profile})" | TH: "{app} เปิด group {group} (profile {profile})" (AC-G25 ตามตัว) |
+| `tp.conn_line_config` | "{app} opens group {group}, script {script} (profile {profile}) — from config.toml" | |
+| `tp.conn_line_none` | "{app}: no Database Connector group chosen yet — press Open in Database Connector to choose one" | |
+| `tp.connector_tip_group` | "Open group "{group}" (profile "{profile}") in Database Connector. It does not run anything." | |
+| `tp.connector_no_map` | **แก้ข้อความ:** "Choose a Database Connector group for "{app}"." | key เดิม (test เดิมใช้ key นี้) |
+| `conn.group.ok` | Connector เลือก profile {profile} + group {group} แล้ว กด Connect (ถ้ายังไม่ได้เชื่อมต่อ) แล้วกด ▶ Run Group หรือเลือก script แล้วกด ▶ Run Script — ยังไม่มีการรัน | |
+| `conn.group.not_found` | ไม่พบ group {group} ใน profile {profile} — กด "Change group" เพื่อเลือกใหม่ | |
+| `conn.group.ambiguous` | มี group ชื่อ {group} ใน profile {profile} มากกว่าหนึ่ง — ตั้งชื่อไม่ให้ซ้ำแล้ว Change group | |
+| `conn.group.profile_mismatch` | profile {profile} ของ group {group} ไม่มีใน Database Connector | |
+| `conn.group.invalid` | Database Connector ปฏิเสธคำขอ — อาจเป็นรุ่นเก่าที่ยังไม่รองรับการเปิดตาม group | |
+| `conn.profile_mismatch` | **แก้ข้อความ** ตาม D23-6: profile {profile} ไม่มีใน Database Connector (Connector รุ่นใหม่สลับ profile เอง) | |
+| `conn.pick_title` / `conn.pick_label` | "Choose Database Connector group" / "Group for {app}" | |
+| `conn.pick_secondary` | "{n} scripts · profile {profile}" | |
+| `conn.pick_browse` / `conn.pick_browse_title` | "Browse…" / "Choose DatabaseConnector.exe" | |
+| `conn.pick_missing` | หารายการ group ของ Database Connector ไม่เจอ — กด Browse… เลือก DatabaseConnector.exe | no_path / path_not_found / no_file |
+| `conn.pick_unreadable` | อ่านรายการ group ของ Database Connector ไม่ได้ | |
+| `conn.pick_empty` | ยังไม่มี group ใน Database Connector — สร้าง group ใน Connector ก่อน | |
+
+ข้อความทั้งหมดห้ามมี path / payload / เนื้อหาไฟล์; ปุ่ม OK / Cancel ใช้ key เดิม `ok` / `cancel`
+
+## Interface สำคัญ — C (Database Connector)
+
+```python
+# handoff_protocol.py
+REQUIRED_FIELDS = frozenset((VERSION_FIELD, "request_id", "profile_name", "group_name"))
+ALLOWED_FIELDS  = frozenset((VERSION_FIELD, "request_id") + NAME_FIELDS)     # เดิม (5 field)
+
+@dataclass(frozen=True)
+class HandoffRequest:
+    request_id: str
+    profile_name: str
+    group_name: str
+    script_name: Optional[str] = None       # None = group-only
+
+@dataclass(frozen=True)
+class ResolvedTarget:
+    profile_name: str
+    group_name: str
+    script_index: Optional[int]             # None = group-only
+    switch_profile: bool                    # profile_name != current_profile
+
+def resolve_handoff_target(groups: Sequence[Any], profile_name: str, group_name: str,
+                           script_name: Optional[str], known_profiles: Collection[str],
+                           current_profile: str) -> ResolvedTarget: ...
+```
+- `_check_fields`: field แปลก / ต้องห้าม เหมือนเดิม; `missing_field` = `REQUIRED_FIELDS - data`
+- `parse_handoff_request`: ตรวจ `profile_name` / `group_name` เหมือนเดิม; ถ้ามี key `script_name` → ต้องผ่าน `_is_valid_name` (null / "" / ช่องว่างล้วน / ไม่ใช่ str → `bad_name` = `invalid`) (AC-G27)
+- `resolve_handoff_target` ลำดับ (AC-G28): ชื่อไม่ valid (script ตรวจเฉพาะเมื่อไม่ None) หรือ `current_profile` ไม่ใช่ str → `HandoffInvalid("bad_name")`; `profile_name not in known_profiles` → `HandoffProfileMismatch("profile_unknown")`; `groups` ไม่ใช่ list/tuple → `HandoffNotFound`; group = `_single(_matching_groups(...), "group")`; script (ถ้ามี) = `_single(_matching_script_indexes(...), "script")`; คืน `ResolvedTarget(..., switch_profile=profile_name != current_profile)`; ไม่แก้ `groups`
+- ลบ `resolve_script_target` / `ResolvedScriptTarget` (ไม่มีผู้เรียกอื่นนอกจาก GUI + tests)
+
+```python
+# database_connect_gui.py (เฉพาะส่วน handoff)
+def _apply_handoff_request(self, request: HandoffRequest) -> HandoffStatus:
+    # 1 _handoff_ui_blocked() -> BUSY (เดิม)
+    # 2 resolve_handoff_target(groups, request.profile_name, request.group_name, request.script_name,
+    #       known_profiles=tuple(getattr(self, "saved_profiles", {}) or ()), current_profile=self.profile_combo.get())
+    #   HandoffError -> raise window, return exc.status (ไม่สลับ profile — AC-G29a)
+    # 3 _handoff_may_apply() เป็นเท็จ -> BUSY (ก่อนการเปลี่ยน UI ครั้งแรก รวมถึงการสลับ profile)
+    # 4 _raise_main_window()
+    # 5 target.switch_profile -> self._handoff_switch_profile(name); ไม่สำเร็จ -> NOT_FOUND
+    # 6 show_script_groups_dialog(); select(target.group_name, target.script_index) ไม่ได้ -> NOT_FOUND
+    # 7 ตั้ง self._handoff_note (ข้อความ group-only และ/หรือ "สลับเป็น Profile ..."), return OK
+
+def _handoff_switch_profile(self, profile_name: str) -> bool:
+    """profile_combo.set(name) แล้ว on_profile_selected() — ขั้นตอนเดียวกับผู้ใช้เลือกเอง
+    (load_profile_data: ปิด connection เดิม, Not Connected, ล้าง Excel/parameter). ไม่ connect ไม่ run.
+    คืน True เมื่อ profile_combo.get() == name และ _active_profile == name"""
+
+def _report_handoff(self, request_id: Optional[str], status: HandoffStatus,
+                    note: Optional[str] = None) -> None:     # note แทนข้อความ default ของ status
+```
+- `_drain_handoff`: ตั้ง `self._handoff_note = None` ก่อน apply แล้วส่ง `note` ให้ `_report_handoff`
+- ข้อความ log (TH, คงรูปแบบ `🔗 Planning Progress handoff [<id>] <status>: <msg>`):
+  - group-only ok: "เลือก Group ไว้ให้แล้ว — กด Connect ถ้ายังไม่ได้เชื่อมต่อ แล้วกด ▶ Run Group หรือเลือก Script แล้วกด ▶ Run Script เอง" (ตาม spec C2 ตามตัว)
+  - สลับ profile: ต่อท้าย " · สลับเป็น Profile '<profile>' แล้ว (Not Connected) — กด Connect เอง" (ใช้กับทั้งสองแบบ)
+  - `PROFILE_MISMATCH`: "Profile ของ Group ไม่มีใน Connector — ไม่ได้เปลี่ยนการเลือก"; `NOT_FOUND`: "ไม่พบ Group/Script ที่ขอใน Profile ที่ขอ — ไม่ได้เปลี่ยนการเลือก"
+  - **T101 (11-Dec) สลับ profile ไม่สำเร็จ** (แทนข้อ 5 เดิม "-> NOT_FOUND"): คืน `profile_combo` เป็น `_active_profile` เดิม, ไม่มี messagebox ระหว่าง handoff (`load_profile_data` log `⚠ Failed to load profile: <ExceptionType>` ใน log ของ Connector แทน — ผู้ใช้เลือกเองยังได้ error box เดิม), ACK = `busy` (status เดิม ไม่แก้ protocol — Planning Progress แสดง `conn.busy` "ลองใหม่ภายหลัง"), log Connector: "สลับเป็น Profile '<profile>' ไม่สำเร็จ — คง Profile เดิมไว้ ไม่ได้เปลี่ยนการเลือก"
+- `show_script_groups_dialog` (inner functions):
+  - `refresh_scripts(select_index=None, select_none: bool = False)`: `select_none=True` → เติมรายการ script แต่ไม่ `selection_set`, preview ว่าง, `update_buttons()` (Run Script disabled เพราะไม่มี script ที่เลือก)
+  - `select_target(group_name: str, script_index: Optional[int]) -> bool`: `refresh_groups(select_name=group_name)`; ตรวจ group เหมือนเดิม; `script_index is None` → `refresh_scripts(select_none=True)`, `groups_box.focus_set()`, True; ไม่งั้นเหมือนเดิม
+- ไม่เรียก connect / run ใด ๆ (EXECUTION_METHODS spy ใน test เดิมยังใช้ได้)
+
+## Data model / schema
+- `app.db` → `PRAGMA user_version = 5` (ตาราง `connector_group` ใหม่; 001–004 ไม่แก้); `settings` key ใหม่ `connector.path` (ไม่ต้อง migrate); `tests/test_delete_project.py` ใช้ `LATEST` แบบ dynamic อยู่แล้ว ไม่ต้องแก้
+- project `tracker.db`, Excel, `config.toml` — ไม่เปลี่ยน
+- Connector: ไม่มี schema เปลี่ยน; `script_groups.json` / `db_profiles.json` ไม่ถูกแก้โดย handoff
+
+## ความเสี่ยงและผลกระทบ
+- **R1 สลับ profile ปิด connection + ล้าง session** ของ Connector (ตั้งใจตาม D23-6) — ผู้ใช้ที่เชื่อมต่อ profile อื่นค้างไว้จะต้อง Connect ใหม่; `engine.dispose()` ใน `_reset_profile_connection_state` ทำบน main thread ถ้าช้า (network) อาจเกิน ACK window → Planning Progress แสดง `ack_timeout` ทั้งที่ Connector สลับแล้ว (ผลไม่ทราบ ไม่ถือว่าสำเร็จ — พฤติกรรมเดิมของ Round 22)
+- **R2 exe เก่า:** exe 2026-12-03 ไม่มี pipe เลย — ถ้ายังเปิดตัวเก่าอยู่ Planning Progress จะ launch exe ที่ชี้ไว้ แต่ single-instance mutex ของ Connector ทำให้ตัวใหม่ออกทันที → `start_timeout`; ผู้ใช้ต้องปิดตัวเก่าก่อน E2E. Connector รุ่น Round 22 (ถ้ามี) ตอบ `invalid` กับ group-only → ข้อความ "อาจเป็นรุ่นเก่า"
+- **R3 `script_groups.json` คนละชุด:** exe ใหม่อ่าน `script_groups.json` ที่ copy ไว้ใน `dist/DatabaseConnector_<date>/` ไม่ใช่ของโฟลเดอร์ source → group ที่สร้างตอนรันจาก source (python) จะไม่เห็นใน exe และกลับกัน (ตาม spec C3: copy ครั้งเดียว)
+- **R4 build ไม่มี spec file:** ไม่รู้ option ที่ใช้ build exe 2026-12-03 (onefile? windowed? hidden imports ของ driver DB เช่น `pymysql` ที่ SQLAlchemy โหลดแบบ dynamic) — T97 กำหนดคำสั่ง build; ต้องตรวจใน E2E (T98) ว่าเปิดได้และ connect ได้ทุก db_type ที่ใช้ ถ้าไม่มี PyInstaller บนเครื่องให้หยุดแจ้งหัวหน้า (ไม่ติดตั้งเอง)
+- **R5 การตีความ AC-G1:** group ที่ `profile` ไม่ใช่ข้อความ / ว่าง ถูกข้ามด้วย (Connector แสดง group ตาม profile อยู่แล้ว และ request ที่ profile ว่างจะถูกตอบ `invalid`) — แจ้งหัวหน้าไว้เผื่อผู้ใช้ไม่ต้องการ
+- **R6 ข้อความ Round 22 ที่เปลี่ยน:** `conn.profile_mismatch` (ความหมายใหม่ตาม D23-6) และ `tp.connector_no_map` (ปุ่มไม่ disabled แล้ว) — test เดิมที่ตรวจข้อความ/disabled ต้องปรับเฉพาะจุด (AC-G32)
+- **R7 OneDrive:** โฟลเดอร์ Connector อยู่ใน OneDrive; ถ้า `script_groups.json` เป็น online-only การอ่านใน dialog อาจช้า (อ่านบน UI thread ไฟล์เล็ก — ยอมรับได้) / ล้ม → `unreadable`
+- **R8 `db_profiles.json` มี credential** — copy ไปโฟลเดอร์ dist ใหม่ตามที่ผู้ใช้อนุมัติ (C3); ทั้ง `dist/` และไฟล์นี้อยู่ใน `.gitignore` ของ repo Connector ห้าม commit
+- **ผลกระทบ:** request แบบมี script (fallback config) ส่งเหมือนเดิมทุก byte; test Round 22 ของ pipe / launch / timeout / owner check ไม่ต้องแก้; ปุ่มเปลี่ยนจาก disabled เป็น enabled เมื่อไม่มี mapping (ตั้งใจ, AC-G19)

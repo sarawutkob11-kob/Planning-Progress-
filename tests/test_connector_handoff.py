@@ -341,7 +341,12 @@ def test_default_transport_off_windows(monkeypatch):
 
 # --------------------------------------------------------------------------- T81 i18n
 CONN_KEYS = ["tp.connector", "tp.connector_tip", "tp.connector_no_map", "conn.working"] + \
-            [message_key(o) for o in Outcome]
+            [message_key(o) for o in Outcome] + \
+            [message_key(o, True) for o in Outcome if message_key(o, True) != message_key(o)] + \
+            ["tp.conn_change", "tp.conn_line_group", "tp.conn_line_config", "tp.conn_line_none",   # Round 23
+             "tp.connector_tip_group", "conn.pick_title", "conn.pick_label", "conn.pick_secondary",
+             "conn.pick_browse", "conn.pick_browse_title", "conn.pick_missing", "conn.pick_unreadable",
+             "conn.pick_empty"]
 
 
 def fields(s: str) -> set[str]:

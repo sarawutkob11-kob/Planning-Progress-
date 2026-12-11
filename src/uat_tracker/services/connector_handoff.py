@@ -4,6 +4,8 @@ Pure client side of the Connector's named-pipe contract: find the mapping, build
 of 5 fields), check the ACK, and run the whole flow in hand_off() with the transport, launcher, clock and
 request id injected so tests use fakes only. Nothing here reads or writes tracker.db or the Excel file, and
 nothing sends SQL, credentials or a run command: the user always presses Run Script in Connector.
+Round 23: a group chosen in the app (app.db) is sent as a group-only request (no script_name field); the
+config.toml mapping stays as the Round 22 fallback.
 """
 
 from __future__ import annotations
@@ -53,7 +55,11 @@ class Outcome(str, Enum):
 class HandoffTarget:
     profile_name: str
     group_name: str
-    script_name: str
+    script_name: str | None = None        # None = group-only request (Round 23)
+
+    @property
+    def group_only(self) -> bool:
+        return self.script_name is None
 
 
 @dataclass(frozen=True)
@@ -112,15 +118,36 @@ def target_for(conn: ConnectorConfig, application: str | None) -> HandoffTarget 
     return HandoffTarget(m.profile_name, m.group_name, m.script_name)
 
 
+def connector_exe_path(stored: str | None, conn: ConnectorConfig) -> Path | None:
+    """The exe chosen with Browse... (app.db) wins over config.toml connector_path. The same value is used to
+    read script_groups.json and to launch Connector."""
+    if stored is not None and stored.strip():
+        return Path(stored)
+    return conn.connector_path
+
+
+def choose_target(stored: tuple[str, str] | None, conn: ConnectorConfig,
+                  application: str | None) -> tuple[HandoffTarget | None, str]:
+    """(target, source): the app.db group (group-only, 'app_db') wins; else the config.toml mapping as in
+    Round 22 ('config'); else (None, '')."""
+    if stored is not None:
+        return HandoffTarget(stored[0], stored[1]), "app_db"
+    target = target_for(conn, application)
+    return (target, "config") if target is not None else (None, "")
+
+
 # --------------------------------------------------------------------------- request / ACK
 def new_request_id() -> str:
     return uuid.uuid4().hex                # 32 chars of [0-9a-f], fits Connector's [A-Za-z0-9_-]{1,64}
 
 
 def encode_request(target: HandoffTarget, request_id: str) -> bytes:
-    """One UTF-8 JSON message with exactly 5 fields. ValueError if it is over MAX_REQUEST_BYTES."""
+    """One UTF-8 JSON message: 5 fields (same bytes as Round 22), or 4 without the script_name key for a
+    group-only target (Round 23). ValueError if it is over MAX_REQUEST_BYTES."""
     msg = {VERSION_FIELD: PROTOCOL_VERSION, "request_id": request_id, "profile_name": target.profile_name,
-           "group_name": target.group_name, "script_name": target.script_name}
+           "group_name": target.group_name}
+    if not target.group_only:
+        msg["script_name"] = target.script_name
     data = json.dumps(msg, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
     if len(data) > MAX_REQUEST_BYTES:
         raise ValueError("handoff request too large")
@@ -149,7 +176,15 @@ def decode_ack(data: bytes | None, request_id: str) -> Outcome:
     return Outcome(status)
 
 
-def message_key(outcome: Outcome) -> str:
+GROUP_MESSAGE_OUTCOMES = (Outcome.OK, Outcome.NOT_FOUND, Outcome.AMBIGUOUS,
+                          Outcome.PROFILE_MISMATCH, Outcome.INVALID)
+
+
+def message_key(outcome: Outcome, group_only: bool = False) -> str:
+    """i18n key of the result: group-only requests get 'conn.group.<status>' for the Connector answers that
+    talk about the target; everything else keeps the Round 22 'conn.<outcome>'."""
+    if group_only and outcome in GROUP_MESSAGE_OUTCOMES:
+        return f"conn.group.{outcome.value}"
     return f"conn.{outcome.value}"
 
 

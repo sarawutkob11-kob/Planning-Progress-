@@ -230,10 +230,21 @@ TEXT: dict[str, tuple[str, str]] = {      # key: (English, Thai)
                          "It does not run anything.",
                          'เลือก Script "{script}" (Group "{group}", Profile "{profile}") ใน Database Connector '
                          "— ไม่รันอะไร"),
-    "tp.connector_no_map": ('No Database Connector script is set for "{app}". Add it under [connector] in '
-                            "config.toml.",
-                            '"{app}" ยังไม่มี mapping ไป Script ของ Database Connector — เพิ่มได้ใน [connector] '
-                            "ของ config.toml"),
+    "tp.connector_no_map": ('Choose a Database Connector group for "{app}".',
+                            'เลือก Group ของ Database Connector ให้ "{app}"'),
+    # Round 23: application -> Database Connector group chosen in the app (app.db, per PC)
+    "tp.conn_change": ("Change group", "เปลี่ยน group"),
+    "tp.conn_line_group": ("{app} opens group {group} (profile {profile})",
+                           "{app} เปิด group {group} (profile {profile})"),
+    "tp.conn_line_config": ("{app} opens group {group}, script {script} (profile {profile}) — from config.toml",
+                            "{app} เปิด group {group}, script {script} (profile {profile}) — จาก config.toml"),
+    "tp.conn_line_none": ("{app}: no Database Connector group chosen yet — press Open in Database Connector "
+                          "to choose one",
+                          "{app}: ยังไม่ได้เลือก group ของ Database Connector — กด เปิดใน Database Connector "
+                          "เพื่อเลือก"),
+    "tp.connector_tip_group": ('Open group "{group}" (profile "{profile}") in Database Connector. '
+                               "It does not run anything.",
+                               'เปิด Group "{group}" (Profile "{profile}") ใน Database Connector — ไม่รันอะไร'),
     "conn.working": ("Opening Database Connector...", "กำลังเปิด Database Connector..."),
     "conn.ok": ('Database Connector has selected script "{script}" (group "{group}"). Check the SQL there and '
                 "press ▶ Run Script yourself. Nothing has been run.",
@@ -247,24 +258,28 @@ TEXT: dict[str, tuple[str, str]] = {      # key: (English, Thai)
                        "it selected none. Give the script a unique name, then fix the mapping.",
                        'Database Connector พบ Script ชื่อ "{script}" ใน Group "{group}" มากกว่าหนึ่งรายการ '
                        "จึงไม่เลือกให้ ตั้งชื่อ Script ไม่ให้ซ้ำแล้วแก้ mapping"),
-    "conn.profile_mismatch": ('Database Connector is on another profile. Switch it to profile "{profile}" and '
-                              "press Connect there, then try again.",
-                              'Database Connector เปิด Profile อื่นอยู่ สลับเป็น Profile "{profile}" แล้วกด '
-                              "Connect ใน Database Connector เอง จากนั้นลองใหม่"),
+    "conn.profile_mismatch": ('Profile "{profile}" is not in Database Connector, so nothing was selected. '
+                              "Check the profile name (Database Connector switches profile by itself).",
+                              'ไม่มี Profile "{profile}" ใน Database Connector จึงไม่ได้เลือกอะไร ตรวจชื่อ Profile '
+                              "(Database Connector สลับ Profile ให้เอง)"),
     "conn.invalid": ("Database Connector refused the request (format or version). Ask the administrator to "
                      "check that both programs are up to date.",
                      "Database Connector ปฏิเสธคำขอ (รูปแบบหรือเวอร์ชันไม่ถูกต้อง) แจ้งผู้ดูแลให้ตรวจเวอร์ชัน"
                      "ของทั้งสองโปรแกรม"),
     "conn.busy": ("Database Connector is busy (running something or a window is open). Try again later.",
                   "Database Connector กำลังทำงานหรือมีหน้าต่างค้างอยู่ ลองใหม่ภายหลัง"),
-    "conn.no_path": ("Database Connector is not open and connector_path is not set in config.toml. Open "
-                     "Database Connector yourself, then try again.",
-                     "Database Connector ไม่ได้เปิดอยู่ และไม่ได้ตั้ง connector_path ใน config.toml กรุณาเปิด "
-                     "Database Connector เอง แล้วลองใหม่"),
-    "conn.path_not_found": ("Database Connector is not open and the connector_path in config.toml was not found "
-                            "(or is not an .exe). Open Database Connector yourself, then try again.",
-                            "Database Connector ไม่ได้เปิดอยู่ และไม่พบไฟล์ตาม connector_path ใน config.toml "
-                            "(หรือไม่ใช่ .exe) กรุณาเปิด Database Connector เอง แล้วลองใหม่"),
+    "conn.no_path": ("Database Connector is not open and its program file (.exe) is not set. Open Database "
+                     'Connector yourself, or press "Change group" and choose its .exe with Browse… (or set '
+                     "connector_path in config.toml), then try again.",
+                     "Database Connector ไม่ได้เปิดอยู่ และยังไม่ได้ตั้งไฟล์โปรแกรม (.exe) กรุณาเปิด "
+                     'Database Connector เอง หรือกด "เปลี่ยน group" แล้วเลือกไฟล์ .exe ด้วยปุ่ม Browse… '
+                     "(หรือตั้ง connector_path ใน config.toml) แล้วลองใหม่"),
+    "conn.path_not_found": ("Database Connector is not open and its program file was not found (or is not an "
+                            '.exe). Open Database Connector yourself, or press "Change group" and choose its .exe '
+                            "with Browse… (or fix connector_path in config.toml), then try again.",
+                            "Database Connector ไม่ได้เปิดอยู่ และไม่พบไฟล์โปรแกรม (หรือไม่ใช่ .exe) กรุณาเปิด "
+                            'Database Connector เอง หรือกด "เปลี่ยน group" แล้วเลือกไฟล์ .exe ด้วยปุ่ม Browse… '
+                            "(หรือแก้ connector_path ใน config.toml) แล้วลองใหม่"),
     "conn.launch_failed": ("Could not start Database Connector. Open it yourself, then try again.",
                            "เปิด Database Connector ไม่สำเร็จ กรุณาเปิดเอง แล้วลองใหม่"),
     "conn.start_timeout": ("Database Connector did not answer in time after starting. Try again, or open it "
@@ -283,6 +298,42 @@ TEXT: dict[str, tuple[str, str]] = {      # key: (English, Thai)
     "conn.bad_reply": ("Database Connector sent a reply that could not be read. Nothing is confirmed.",
                        "Database Connector ตอบกลับไม่ถูกต้อง ยังไม่ยืนยันผล"),
     "conn.error": ("Could not hand off to Database Connector.", "ส่งต่อไป Database Connector ไม่สำเร็จ"),
+    # Round 23: results of a group-only request (talk about group + profile, never a script)
+    "conn.group.ok": ('Database Connector has selected profile "{profile}" and group "{group}". Press Connect '
+                      "there (if not connected yet), then ▶ Run Group, or pick a script and press ▶ Run Script. "
+                      "Nothing has been run.",
+                      'Database Connector เลือก Profile "{profile}" และ Group "{group}" ไว้แล้ว กด Connect '
+                      "(ถ้ายังไม่ได้เชื่อมต่อ) แล้วกด ▶ Run Group หรือเลือก Script แล้วกด ▶ Run Script "
+                      "— ยังไม่มีการรันใด ๆ"),
+    "conn.group.not_found": ('Database Connector did not find group "{group}" in profile "{profile}". Press '
+                             '"Change group" to choose again.',
+                             'Database Connector ไม่พบ Group "{group}" ใน Profile "{profile}" — กด "เปลี่ยน group" '
+                             "เพื่อเลือกใหม่"),
+    "conn.group.ambiguous": ('Database Connector has more than one group named "{group}" in profile "{profile}", '
+                             'so it selected none. Give the group a unique name, then press "Change group".',
+                             'Database Connector มี Group ชื่อ "{group}" ใน Profile "{profile}" มากกว่าหนึ่ง '
+                             'จึงไม่เลือกให้ ตั้งชื่อ Group ไม่ให้ซ้ำแล้วกด "เปลี่ยน group"'),
+    "conn.group.profile_mismatch": ('Profile "{profile}" of group "{group}" is not in Database Connector. '
+                                    "Nothing was selected.",
+                                    'ไม่มี Profile "{profile}" ของ Group "{group}" ใน Database Connector '
+                                    "— ไม่ได้เลือกอะไร"),
+    "conn.group.invalid": ("Database Connector refused the request. It may be an older version that cannot "
+                           "open a group yet — update Database Connector.",
+                           "Database Connector ปฏิเสธคำขอ — อาจเป็นรุ่นเก่าที่ยังไม่รองรับการเปิดตาม Group "
+                           "ให้อัปเดต Database Connector"),
+    # Round 23: group picker dialog (no path or file content in any of these)
+    "conn.pick_title": ("Choose Database Connector group", "เลือก Group ของ Database Connector"),
+    "conn.pick_label": ("Group for {app}", "Group สำหรับ {app}"),
+    "conn.pick_secondary": ("{n} scripts · profile {profile}", "{n} scripts · profile {profile}"),
+    "conn.pick_browse": ("Browse…", "Browse…"),
+    "conn.pick_browse_title": ("Choose DatabaseConnector.exe", "เลือก DatabaseConnector.exe"),
+    "conn.pick_missing": ("Could not find the Database Connector group list — press Browse… and choose "
+                          "DatabaseConnector.exe.",
+                          "หารายการ group ของ Database Connector ไม่เจอ — กด Browse… เลือก DatabaseConnector.exe"),
+    "conn.pick_unreadable": ("Could not read the Database Connector group list.",
+                             "อ่านรายการ group ของ Database Connector ไม่ได้"),
+    "conn.pick_empty": ("Database Connector has no group yet — create a group in Database Connector first.",
+                        "ยังไม่มี group ใน Database Connector — สร้าง group ใน Connector ก่อน"),
     # defects
     "def.board": ("Board", "บอร์ด"),
     "def.table": ("Table", "ตาราง"),
@@ -405,7 +456,7 @@ TEXT: dict[str, tuple[str, str]] = {      # key: (English, Thai)
     "set.title": ("Settings", "ตั้งค่า"),
     "set.excel": ("Excel file", "ไฟล์ Excel"),
     "set.browse": ("Browse…", "เลือกไฟล์…"),
-    "set.restart": ("Takes effect after restarting the app.", "มีผลหลังเปิดแอปใหม่"),
+    "set.restart": ("Sync switches to the new file when you press Save.", "sync จะเปลี่ยนไปใช้ไฟล์ใหม่เมื่อกดบันทึก"),
     "set.fail": ("Fail limit X (%)", "เกณฑ์ Fail X (%)"),
     "set.email_time": ("Daily email time", "เวลาส่งอีเมลรายวัน"),
     "set.apply_sched": ("Apply to Windows scheduler", "ตั้งค่าใน Windows Task Scheduler"),

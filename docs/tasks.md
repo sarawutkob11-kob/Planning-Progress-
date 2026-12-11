@@ -3,201 +3,37 @@
 สถานะ: `[ ]` ยังไม่เริ่ม, `[~]` กำลังทำ, `[x]` เสร็จและ test ผ่าน, `[!]` ติดปัญหา
 
 > งานที่เสร็จแล้วถูกตัดออกเพื่อลด token — Connector handoff (Round 22 + discovery, T71–T84): `git show 798bdcb:docs/tasks.md`
+> งานที่เสร็จแล้วถูกตัดออก (11-Dec-2026) — T39–T70: `git show 15a97aa:docs/tasks.md`
 
 ## ลบโปรเจกต์ (Delete project) (25-Nov-2026) — spec/design section "2026-11-25 — ลบโปรเจกต์"
 
 > AC ในหัวข้อนี้หมายถึง AC ของ spec section "ลบโปรเจกต์" (ไม่ใช่ AC-1..23 ของ Weekly Report ด้านบน)
 
-- [~] T20: migration 002 + AppDb (delete_project, next_project_id ไม่ใช้ id ซ้ำ)
+- [x] T20: migration 002 + AppDb (delete_project, next_project_id ไม่ใช้ id ซ้ำ)
   - ไฟล์: storage/migrations_app/002_project_delete.sql (ใหม่), storage/app_db.py, tests/test_delete_project.py (ใหม่)
   - ทำอะไร: trigger `project_no_delete` ใหม่ที่ abort เฉพาะ `OLD.archived = 0` (ไม่แก้ 001_app.sql); `AppDb.delete_project(id)`; `next_project_id()` นับ max จาก `project.id` รวม `project_event.project_id`; test: app.db เวอร์ชัน 1 ที่มีข้อมูล -> เปิดแล้ว user_version = 2 ข้อมูลครบ, DELETE ตรงๆ แถว archived=0 abort / archived=1 ลบได้, id ที่เหลือแค่ใน project_event ไม่ถูกใช้ซ้ำ
   - AC ที่ครอบคลุม: AC-16, AC-17, AC-19 (ส่วน AppDb)
   - ⚠️ 26-Nov: test AC-16 4 ข้อ fail (`assert 4 == 2`) เพราะ test ตรวจ `user_version == 2` ตายตัว แต่ตอนนี้มี migration 003/004 แล้ว version จริงเป็น 4
+  - 11-Dec QA: `test_delete_project.py` + `test_projects.py` 42 passed (user_version = 5 รวม 005)
+  - 11-Dec: dev done, waiting QA — test AC-16 ใช้ `LATEST` (เลข migration สูงสุดใน migrations_app) แทนเลข 2 ตายตัว; `test_delete_project.py` + `test_projects.py` ผ่าน 42 ข้อ (รวม 005)
 
-- [ ] T28: รัน test ทั้งหมด และรายงาน test เดิมที่แก้
+- [x] T28: รัน test ทั้งหมด และรายงาน test เดิมที่แก้
   - ไฟล์: tests/test_projects.py (เฉพาะคอมเมนต์ `# never deleted` บรรทัด ~463 ถ้าจะแก้)
   - ทำอะไร: `pytest -q` ทั้งหมด; ยืนยันว่า `test_archive_hides_and_restores` ยังผ่าน (DELETE ทั้งตารางชนแถว archived=0 -> IntegrityError) ห้ามลบ test; รายงานหัวหน้าว่าแก้ test ใด
   - AC ที่ครอบคลุม: AC-33
+  - 11-Dec QA: `pytest -q` ทั้งชุด 2066 passed / 5 failed — failure ไม่เกี่ยวกับงานนี้: 3 ข้อ scheduler (`test_hardening.py::test_install_creates_new_tasks_then_removes_old_named_ones`, `::test_old_tasks_kept_when_new_ones_could_not_be_created`, `test_scheduler_no_window.py::test_every_schtasks_call_hides_the_console` — ValueError คำสั่ง schtasks ยาวเกิน 261 ตัวอักษร เพราะ path ของ repo/.venv ใน OneDrive ยาว, source ไม่ได้แก้ = ปัญหาสภาพแวดล้อม) + 2 ข้อ `tests/test_sync_b2.py` (untracked, ac10/ac11 excel_path ใหม่ sync ไม่ตาม — known pre-existing)
+  - `test_archive_hides_and_restores` ผ่าน; ไม่ได้แก้ test ใดของงานนี้
 
 ## นำเข้า / เปลี่ยนไฟล์ Excel จากลิงก์ SharePoint (26-Nov-2026) — spec/design section "2026-11-26 — นำเข้า / เปลี่ยนไฟล์ Excel ของโปรเจกต์จากลิงก์ SharePoint"
 
 > AC ในหัวข้อนี้หมายถึง AC ของ spec section 2026-11-26 (AC-1..38) test ทุกข้อใช้ `tmp_path` เป็น MountPoint, รายการ `SyncedLibrary` ปลอม (ส่งเข้า `resolve_file_link(..., libraries)` หรือ monkeypatch `uat_tracker.services.sharepoint_link.synced_libraries`) ห้ามอ่าน registry จริง ห้ามใช้ Excel / COM workbook สร้างด้วย `build_workbook` / `_wb` แบบ `tests/test_projects.py` ไฟล์ปลอม `L` / `F` ตามตัวอย่างใน spec
 
-- [ ] T38: รัน test ทั้งหมด และรายงาน test เดิมที่แก้
+- [x] T38: รัน test ทั้งหมด และรายงาน test เดิมที่แก้
   - ไฟล์: (ไม่มี source — แก้เฉพาะถ้า test ไม่ผ่าน)
   - ทำอะไร: `pytest -q` ทั้งหมด (test ฝั่ง Qt ต้องรันบน Windows ที่มี PySide6); ยืนยันว่า test เดิมของ projects / settings / ui ผ่านโดยไม่แก้; ห้ามลบ test เดิม ถ้าต้องแก้ต้องรายงานหัวหน้าว่าแก้ test ใดเพราะอะไร; แยกรายงาน failure ที่มีอยู่ก่อนรอบนี้ (ดูหมายเหตุ T29 / T30) ออกจาก failure ใหม่
   - AC ที่ครอบคลุม: AC-38
-
-## ลิงก์ SharePoint ของอีกองค์กร -> `link_other_org` (04-Dec-2026) — spec/design section "2026-12-04 — ลิงก์ SharePoint ของอีกองค์กร (cross-tenant)"
-
-> AC ในหัวข้อนี้คือ AC-X1..X13 ของ spec section 2026-12-04 test ใช้ `SyncedLibrary` ปลอม (`A`, `XL`, `FD` ตาม spec) และ `tmp_path` เป็น MountPoint ห้ามอ่าน registry จริง
-> ⚠️ ก่อนเริ่ม T39: test เดิม 4 จุดจะ fail ตามพฤติกรรมใหม่ (ดู "ความเสี่ยง" ใน design section นี้) ห้ามแก้ test เดิมจนกว่าหัวหน้าจะแจ้งผลอนุมัติ
-
-- [x] T39: resolver + exception ส่ง `link_other_org` พร้อม org / orgs
-  - ไฟล์: src/uat_tracker/services/projects.py (`AttachmentDirError`, `ExcelLinkError` + docstring), src/uat_tracker/services/sharepoint_link.py (`link_tenant`, `resolve_link`, `_file_error`, `resolve_file_link`, docstring module)
-  - ทำอะไร: เพิ่ม keyword-only `org: str = ""`, `orgs: str = ""` ใน constructor ทั้งสอง exception; `link_tenant(host)` (label แรก casefold ตัด `-my`); `resolve_link` เก็บ `libs` เป็น list ครั้งเดียว แล้วเมื่อไม่มี library match: ถ้ามี tenant ของ library อย่างน้อย 1 ตัว และ tenant ของลิงก์ไม่อยู่ในนั้น -> `AttachmentDirError("link_other_org", text, ..., org=..., orgs=", ".join(sorted unique))` ไม่เช่นนั้น `link_not_synced` เดิม; `_file_error(code, text, org="", orgs="")` + ข้อความ `link_other_org`; except หลัง `resolve_link` ใน `resolve_file_link` ส่ง `exc.org`, `exc.orgs` ต่อ (ห้ามเขียน literal `_file_error("link_other_org"` / `ExcelLinkError("link_other_org"`) ตาม design
-  - AC ที่ครอบคลุม: AC-X1, AC-X2, AC-X3, AC-X4, AC-X5, AC-X6, AC-X7, AC-X8, AC-X9
-
-- [x] T40: ข้อความ i18n + UI ส่ง org / orgs และรัน test ทั้งหมด
-  - ไฟล์: src/uat_tracker/ui/i18n.py (`proj.att_link_other_org`, `proj.xl_link_other_org`), src/uat_tracker/ui/projects.py (`link_error_text`), src/uat_tracker/ui/screens/settings.py (`:258`, `:287`)
-  - ทำอะไร: เพิ่ม 2 key EN + TH ตามร่างใน design (placeholder `{p}`, `{org}`, `{orgs}` ครบทั้งสองภาษา, มี `Add an account`, ชื่อปุ่มตามค่าจริงของ `proj.import` / `proj.relink` / `proj.att_choose`) ไม่แตะ `*_link_not_synced`; `link_error_text` และ 2 จุดใน Settings ส่ง `org=exc.org, orgs=exc.orgs` เพิ่มใน `t(...)`; รัน `pytest -q` ทั้งหมด รายงานหัวหน้าแยก failure ของ test เดิม 4 จุดที่ระบุใน design (คาดไว้แล้ว) ออกจาก failure อื่น
-  - AC ที่ครอบคลุม: AC-X10, AC-X11, AC-X12, AC-X13
-  - 04-Dec (developer): `pytest -q` 1082 passed / 7 failed; ทั้ง 7 fail บน HEAD เดิมด้วย (ไม่เกี่ยวกับรอบนี้): test_bugfixes t6 dashboard QVBoxLayout, test_delete_project ac16 x4 (user_version 4 != 2, ดู T20), test_ui test_progress_upload_tc_result_column, test_ui qa_sees_read_only_rows_and_no_settings; test เดิม 4 จุดแก้ตามที่หัวหน้าอนุมัติ (tenant เดียวกัน host `t-my` / snapshot ยกเว้น `proj.att_link_other_org`)
-  - 04-Dec (QA): tests/test_link_other_org.py 84 test ผ่านทั้งหมด (AC-X1..X13); `pytest -q` ทั้งชุด 1166 passed / 7 failed ซึ่งเป็น 7 failure เดิมที่ไม่เกี่ยวกับงานนี้ ไม่มี failure ใหม่
-
-- [x] T41: OneDrive ส่วนตัว (`docs.live.net`) ไม่นับเป็น tenant (X-6 จาก code review 🟡1)
-  - ไฟล์: src/uat_tracker/services/sharepoint_link.py (`is_personal_host`, `_other_org_error`, docstring module)
-  - ทำอะไร: host ที่ลงท้าย `docs.live.net` (case-insensitive) ไม่นับใน tenant ของ library (`orgs`) และถ้าลิงก์เป็น host แบบนี้คง `link_not_synced`; การ match path และการเรียก `synced_libraries()` ครั้งเดียวไม่เปลี่ยน; ไม่มี literal `link_other_org` ใน `ExcelLinkError(...)` / `_file_error(...)`
-  - AC ที่ครอบคลุม: AC-X14, AC-X15, AC-X16, AC-X17
-
-## `[source] excel_path` ใน config.toml ไม่บังคับ (04-Dec-2026) — spec/design section "2026-12-04 — ... [source] excel_path ใน config.toml ไม่บังคับ"
-
-> AC ในหัวข้อนี้คือ AC-C1..C16 ของ spec section นี้ test เขียน config ลง `tmp_path` (`utf-8`) path สมมติเท่านั้น (เช่น `%USERPROFILE%/OneDrive - Contoso/Planning Progress Demo.xlsx`) ห้ามแก้ test เดิม ถ้า fail เพราะงานนี้ให้รายงานหัวหน้าก่อน (design ตรวจแล้วไม่คาดว่าจะมี)
-
-- [x] T42: `Config.excel_path` เป็น optional + guard ทุกจุดที่ใช้ค่าเมื่อเป็น `None`
-  - ไฟล์: src/uat_tracker/config.py (`Config`, `load_config`), src/uat_tracker/services/migrate_multi.py (`plan`), src/uat_tracker/services/importer.py (`run_import`), src/uat_tracker/services/sync.py (`SyncService.__init__`), src/uat_tracker/services/weekly_data.py (`:132`), src/uat_tracker/ui/main_window.py (`:229`), src/uat_tracker/ui/screens/settings.py (`:68`, `:378`, `:398`)
-  - ทำอะไร: `excel_path: Path | None` **ตำแหน่งเดิม ไม่ใส่ default** (keyword / positional เดิมใช้ได้); `load_config` ไม่ raise เมื่อไม่มี key / section / ค่าว่าง -> `None`, มีค่า -> `_expand` เดิม; `plan()` raise `ProjectError` (ข้อความมี `excel_path`) เมื่อ DB เก่าและ config ไม่มีค่าทั้งคู่; `run_import` raise `ValueError` (ข้อความมี `Excel`) เป็นบรรทัดแรก ก่อนเช็ก `S_PAUSED` / `start_run` เมื่อ `source` และ `cfg.excel_path` เป็น `None`; `SyncService.__init__` raise `ValueError` เช่นกัน; weekly_data / main_window / settings ใช้ `""` แทน `None` และ Save ช่องว่างไม่บันทึก ตามข้อความใน design; ไม่แตะ `apply_overrides` / `projects.project_config` / `test_progress.py` / `cli_project.py` (พฤติกรรมเดิมครอบ AC-C3, AC-C4, AC-C8 อยู่แล้ว — ยืนยันด้วย test)
-  - AC ที่ครอบคลุม: AC-C1, AC-C2, AC-C3, AC-C4, AC-C6, AC-C7, AC-C8, AC-C9, AC-C10, AC-C11, AC-C12
-
-- [x] T43: config.example.toml + เอกสาร และรัน test ทั้งหมด
-  - ไฟล์: config.example.toml (`[source]`), packaging/อ่านก่อนใช้งาน.txt (บรรทัด 6, ขั้นตอนที่ 2), README.md (`:21`)
-  - ทำอะไร: คงหัว `[source]` บรรทัด `excel_path` เป็นคอมเมนต์ + คำอธิบาย EN ตามร่างใน design (มี `Relink`, `migrat`, placeholder `<Company>`); read-me ขั้นตอนที่ 2 เหลือ `[alerts] pmo_email` + บอกว่าไฟล์ Excel ของโปรเจกต์เลือกในแอป ("นำเข้าไฟล์ Excel" / Relink) ไม่มี `excel_path` ในขั้นตอนที่ต้องแก้; README `:21` เลิกระบุ "workbook path" และบอกว่า `[source] excel_path` ใช้เฉพาะ `project migrate` (ระวัง `test_readme_no_old_words`); ไม่มีชื่อองค์กร / คน / อีเมลจริง; รัน `pytest -q` ทั้งหมด แยกรายงาน failure เดิม 7 ตัว (ดูหมายเหตุ T40) ออกจาก failure ใหม่
-  - AC ที่ครอบคลุม: AC-C5, AC-C13, AC-C14, AC-C15, AC-C16
-
-## config.toml สั้นลง เหลือแค่ค่าที่ต้องแก้ (04-Dec-2026) — spec/design section "2026-12-04 — ... config.toml สั้นลง"
-
-> AC ในหัวข้อนี้คือ AC-K1..K13 ของ spec section นี้ **ไม่แก้ source code** (`config.py`, `build.ps1` ไม่แตะ) ห้ามแก้ test เดิม ถ้า fail เพราะงานนี้ให้รายงานหัวหน้าก่อน ชื่อ / อีเมล / path สมมติเท่านั้น (`<Company>`, `Contoso`, `pmo@example.com`)
-
-- [x] T44: `config.full.example.toml` (ใหม่) + `config.example.toml` แบบสั้น
-  - ไฟล์: config.full.example.toml (ใหม่, root), config.example.toml, tests/test_short_config.py (ใหม่ — qa-tester)
-  - ทำอะไร: (1) **ก่อน** เขียนทับ copy `config.example.toml` จาก working tree ปัจจุบัน (67 บรรทัด หลัง T43 — ห้ามใช้ `git show HEAD:` เพราะ T43 ยังไม่ commit) เป็น `config.full.example.toml` แล้วเปลี่ยนเฉพาะบรรทัด 1 เป็นหัวไฟล์อ้างอิง 2 บรรทัดตามร่างใน design (ห้ามขึ้นต้น `# Copy this file`) ที่เหลือคงทุกตัวอักษร; (2) เขียน `config.example.toml` ใหม่ตามร่างใน design (11 บรรทัด, `[alerts]` 3 key + `[source]` คอมเมนต์ `excel_path` ที่มี `Relink` / `migrat`) ASCII ไม่มี BOM; (3) test ใหม่: ไฟล์สั้น (จำนวนบรรทัด, top-level key `{"alerts", "source"}`, key ใน alerts), ไฟล์สั้น / ไฟล์ว่าง / ไฟล์ full / ไฟล์ยาวเดิมที่ฝังเป็น string ได้ `Config` เท่ากัน (`delenv("UAT_BOT_API_KEY")`), ค่า default ตาม AC-K5, section / key ของไฟล์ full, ไฟล์สั้น + `[sync] poll_s = 30`, ไฟล์ยาวเดิมที่แก้ค่ายังมีผล
-  - AC ที่ครอบคลุม: AC-K1, AC-K2, AC-K3, AC-K4, AC-K5, AC-K6, AC-K7, AC-K8, AC-K9, AC-K12 (ส่วน config ทั้งสองไฟล์)
-
-- [x] T45: เอกสาร read-me + README และรัน test ทั้งหมด
-  - ไฟล์: packaging/อ่านก่อนใช้งาน.txt (บรรทัด 6, ขั้นตอนที่ 2), README.md (`:21`, `:329`), tests/test_short_config.py (เพิ่ม test เอกสาร — qa-tester)
-  - ทำอะไร: read-me ตามร่างใน design (`pmo_email`, `send_account` ถ้า Outlook หลายบัญชี, ค่าอื่นใช้ `ค่าเริ่มต้น`, ค่าขั้นสูงติดต่อผู้ดูแลระบบ; คง `นำเข้าไฟล์ Excel` / Relink / ข้อควรรู้ `dry_run`; ห้ามมี `  2.` / `  3.` ที่อื่น และไม่มี `excel_path`) คง encoding เดิม; README `:21` ตามร่าง (ยังมี `edit` + `config.toml` + `Relink` บรรทัดเดียวกัน, ไม่มี `data folder and date window`) และ `:329` คอลัมน์แรกเป็น `config.full.example.toml`; test: AC-K10, AC-K11, AC-K12 (read-me); รัน `pytest -q` ทั้งหมด ยืนยัน `test_optional_excel_path.py` (AC-C5, C13, C14, C15), `test_projects.py::test_clear_project_is_off_by_default`, `test_t15_template_docs.py::test_readme_no_old_words` ผ่านโดยไม่แก้; แยกรายงาน failure เดิม 7 ตัว (ดูหมายเหตุ T40) ออกจาก failure ใหม่
-  - AC ที่ครอบคลุม: AC-K10, AC-K11, AC-K12 (ส่วน read-me), AC-K13
-
-## dropdown Status ในไฟล์ Excel (3 ชีต) (04-Dec-2026) — spec/design section "2026-12-04 — dropdown Status ในไฟล์ Excel (3 ชีต)"
-
-> AC ในหัวข้อนี้คือ AC-V1..V18 ของ spec section นี้ ข้อมูลสมมติเท่านั้น (`App-A`, `Tester One`, `pmo@example.com`) ห้ามเขียนไฟล์จริงด้วย openpyxl (ใช้เฉพาะ template / test)
-> ⚠️ test เดิมที่อนุมัติให้แก้: `tests/test_projects.py:120`, `tests/test_t15_template_docs.py:68` เท่านั้น การแก้ `tests/conftest.py` (ใส่ Status DV ใน fixture โดย default) **ต้องรอหัวหน้าแจ้งผลอนุมัติ** (design ความเสี่ยงข้อ 1) — ก่อนอนุมัติ test sync เดิมจำนวนมากคาดว่าจะ fail หลัง T48 ห้ามแก้ test เดิมอื่น
-
-- [x] T46: กฎ Status DV แหล่งเดียว + ตรวจ snapshot + template / blank form
-  - ไฟล์: src/uat_tracker/excel/status_validation.py (ใหม่), src/uat_tracker/services/project_template.py (`_build_workbook`)
-  - ทำอะไร: สร้าง module ตาม interface ใน design (`StatusRule`, `status_rule` อ่าน `parsing.status` ตอนเรียก + ตรวจ `,` / `;` / ความยาว < 255, `status_ref`, `new_openpyxl_dv` (list, stop, showErrorMessage, allow_blank, title `Invalid Status`, message `Choose a Status from the list: ...`, ไม่ตั้ง showDropDown), `dv_matches`, `column_ok`, `remove_column`, `set_openpyxl_status_dv`, `StatusDvCheck`, `check_snapshot` (zipfile + iterparse, `DataValidation.from_tree`, `sheetProtection`, ไม่ใช้ opener), `status_dv_message`); module นี้ห้าม import `excel/writer.py`; `_build_workbook` หาคอลัมน์ Status ด้วย `map_headers` + `SHEETS` แล้ว `set_openpyxl_status_dv` ทั้ง 3 ชีต โดย Traffic Light DV เดิมไม่เปลี่ยน; qa-tester (รอบ QA): แก้ 2 test ที่อนุมัติให้ตรวจว่า Traffic Light DV ยังอยู่แทนการตรวจว่ามีตัวเดียว
-  - AC ที่ครอบคลุม: AC-V1, AC-V7, AC-V16
-
-- [x] T47: writer — ensure Status DV ใน `ComSheet` / `OpenpyxlSheet` / `write_workbook` + `write_status_validation`
-  - ไฟล์: src/uat_tracker/excel/writer.py
-  - ทำอะไร: `SheetLike` + `is_protected` / `status_validation_ok` / `set_status_validation`; `ComSheet` ทำบน range `Cells(2,c):Cells(1048576,c)` เท่านั้น ผ่าน `_busy_retry`: ok-check คืน False เมื่อ Excel raise error ที่ไม่ใช่ busy, set = `Validation.Delete()` แล้ว `Validation.Add(3, 1, 1, sep.join(items))` (positional) + `IgnoreBlank` / `InCellDropdown` / `ShowError` / `ErrorTitle` / `ErrorMessage`; `sep` จาก `ws.Application.International(5)` (`XL_LIST_SEPARATOR`) fallback `","` ตามหัวข้อ "Formula1 ผ่าน COM" ใน design; `OpenpyxlSheet` ใช้ตัวช่วยจาก T46; `WriteReport.status_dv_set` / `status_dv_skipped`; `StatusDvReport` + `ensure_status_validation` (ข้ามชีตที่ครบ, protect -> skipped, error ที่ไม่ใช่ `WriterError` -> skipped ต่อชีต); `write_workbook(..., *, status_dv=True)` เรียก ensure **หลัง** `apply_writes` และ save เมื่อมี `status_dv_set` ด้วย (ไม่แก้ `apply_writes`); `write_status_validation(opener, path, sheet_defs)` validation-only ไม่ตรวจ row / ไม่เขียน App ID, except mapping + `close()` เหมือน `write_workbook`
-  - AC ที่ครอบคลุม: AC-V2, AC-V3, AC-V4, AC-V5, AC-V6, AC-V13, AC-V14 (ส่วน `com_call` retry)
-
-- [x] T48: importer บันทึกผลตรวจ + `SyncService` ซ่อมอัตโนมัติ / ensure ใน write-back
-  - ไฟล์: src/uat_tracker/services/importer.py (`S_STATUS_DV`, `run_import`), src/uat_tracker/services/sync.py (`S_STATUS_DV_RETRY`, `_in_write`, `pull`, `_repair_status_dv`, `_flush`, `init_ids`, `status`); tests/conftest.py (qa-tester **หลังหัวหน้าอนุมัติเท่านั้น**: `build_workbook(..., status_dv: bool = True)` ใช้ `set_openpyxl_status_dv`)
-  - ทำอะไร: `run_import` เรียก `check_snapshot` ด้วยคอลัมน์ Status จาก `read_sheets` (error -> log warning ไม่ทำให้ import fail) และ set / clear `S_STATUS_DV` ใน transaction เดียวกับ import เฉพาะเมื่อ source คือ `cfg.excel_path`; `pull()` คืนค่าเหมือนเดิมทุกกรณีและเรียก `_repair_status_dv(fresh)` เมื่อไม่ paused และ `not _in_write` (รวมกรณีไฟล์ไม่เปลี่ยน); `_repair_status_dv` ตามลำดับ 1-6 ใน design (protected -> warning ครั้งเดียวต่อ sha ไม่ retry; blocked / paused / conflict copy -> ไม่เขียน; `done_sha` กันวน; retry ตาม `retry_minutes` + alert ครั้งเดียวผ่าน `S_ERROR_ALERTED`; `SyncBusy` -> ข้าม; backup ก่อน opener; log `Status drop-down set on: ...`; read-back + ตรวจซ้ำ; ห้าม raise ออกจาก `pull()`); `_flush` / `init_ids` ตั้ง `_in_write` ระหว่างถือ lock, ต่อ `status_dv_message` ในข้อความ log เฉพาะเมื่อมี DV ถูกตั้ง / ข้าม, `init_ids` ส่ง `status_dv=not paused`; `status()` นับงานซ่อมที่ยอมแพ้เป็น `error`; ไม่มีกรณีพิเศษสำหรับ `dry_run` / demo
-  - AC ที่ครอบคลุม: AC-V8, AC-V9, AC-V10, AC-V11, AC-V12, AC-V14 (ส่วน sync), AC-V15, AC-V17
-
-- [x] T49: รัน test ทั้งหมด + ตรวจกับ Excel จริง (list separator)
-  - ไฟล์: (ไม่มี source — แก้เฉพาะถ้า test ไม่ผ่าน), tests/test_status_dropdown.py (ใหม่ — qa-tester)
-  - ทำอะไร: qa-tester เขียน test AC-V1..V17 ตาม "แนวทาง test" ใน design; รัน `pytest -q` ทั้งหมด ยืนยันว่า test เดิมของ writer / sync / importer ผ่านโดยไม่แก้ (ยกเว้น 2 จุดที่อนุมัติ + conftest ถ้าอนุมัติ) โดยเฉพาะ `tests/test_bugfixes.py` (fake COM write_workbook t10 / t11, `mutating_opener`), `tests/test_sync.py`, `tests/test_hardening.py`, `tests/test_excel_link.py` (สร้าง workbook เองด้วย `openpyxl.Workbook()`), `tests/test_projects.py`, `tests/test_ui_relink_link.py`, `tests/test_ui.py`, `tests/test_import.py` (idempotent) — fail ใหม่ให้รายงานหัวหน้าก่อนแก้; แยก failure เดิม 7 ตัว (ดูหมายเหตุ T40) ออกจาก failure ใหม่; **manual บน Windows + Excel จริง (ผู้ใช้ / หัวหน้าทำ ไม่ใช่ pytest):** ไฟล์ demo ที่ไม่มี DV, ตั้ง List separator ของ Region เป็น `;` แล้วสั่ง pull (เช่น `run-demo.cmd` / `sync pull`) -> dropdown ต้องมี 4 / 6 ค่าแยกกัน, sync log มี `Status drop-down set on: ...`, pull ถัดไปไม่ซ่อมซ้ำ (ไม่มี backup ใหม่); ทำซ้ำด้วย `,`; ถ้า `;` ได้รายการเดียวยาว ๆ ให้หยุดและรายงาน (design หัวข้อ Formula1)
-  - AC ที่ครอบคลุม: AC-V18 (และยืนยัน AC-V13 กับ Excel จริง)
-
-## แก้จาก Code Review 2026-12-03 (🟡 exe launcher)
-
-- [x] T50: exe launcher — log traceback + ไม่แสดง MessageBox ใน scheduled run
-  - ไฟล์: packaging/planning_progress.py (`main`, `is_scheduled`, `log_uncaught`), tests/test_launch_exe.py
-  - ทำอะไร: `except Exception` ใน `main()` เรียก `logging.getLogger("uat_tracker").critical("Uncaught error", exc_info=True)` ก่อนเสมอ (ห่อ try ไม่ให้ raise ได้แม้ logging ยังไม่ setup); ถ้า argv มี `--scheduled` ไม่แสดง MessageBox แค่ log แล้วคืน 1 (Task Scheduler รอบถัดไปไม่ถูกข้าม); โหมด UI แสดง MessageBox เหมือนเดิม; `SystemExit` / `KeyboardInterrupt` ยัง re-raise
-
-## แก้จาก Code Review 2026-12-08 (2) (🟡 ข้อ 1-2)
-
-- [x] T51: exe launcher — fallback log เมื่อ error เกิดก่อน `logs.setup`
-  - ไฟล์: packaging/planning_progress.py (`_has_real_handler`, `ensure_fallback_log`, `log_uncaught(kind)`, `main`), tests/test_launch_exe.py
-  - ทำอะไร: ก่อน `critical("Uncaught error")` ถ้า logger `uat_tracker` ยังไม่มี handler จริง (ไม่นับ `NullHandler`, เดินตาม `propagate`) ให้เรียก `logs.setup(<DEFAULT_DATA_DIR ที่ expand แล้ว>, "jobs" ถ้า --scheduled ไม่งั้น "app")`; ห่อ try ทั้งหมด ถ้า setup ล้มก็ทำต่อ (ไม่ raise); พฤติกรรมเดิมคงไว้ (UI -> MessageBox, --scheduled -> ไม่มี box คืน 1, `SystemExit` / `KeyboardInterrupt` re-raise); แทน test `test_t50_no_log_setup_and_no_console_never_raises` ด้วย test T51 ที่อ่านไฟล์ log fallback จริง + กรณี setup ล้ม
-
-- [x] T52: test `create_shortcut` ทั้งโหมด frozen / ไม่ frozen (🟡 ข้อ 3 ของ review 2026-12-03)
-  - ไฟล์: tests/test_launch_exe.py (test อย่างเดียว ไม่แก้ source)
-  - ทำอะไร: fake `win32com.client.Dispatch` บันทึก TargetPath / Arguments / WorkingDirectory / Description / Save; ไม่ frozen -> TargetPath = pythonw (หรือ python ถ้าไม่มี pythonw), Arguments = `-m uat_tracker --config "<abs>" ui`; frozen (exe path มีช่องว่าง) -> TargetPath = exe, Arguments = `--config "<abs>" ui`; config แบบ relative ถูก resolve เป็น absolute; ลบ `UAT Tracker.lnk` เดิม
-
-## งานเก็บตก 2026-12-09 (test เดิมที่ fail 7 ตัว + 🟢 จาก review)
-
-- [x] T53: test ที่ล้าสมัย 7 ตัว (baseline failure) ให้ตรงกับพฤติกรรมที่อนุมัติแล้ว
-  - ไฟล์: tests/test_bugfixes.py, tests/test_delete_project.py, tests/test_ui.py (test อย่างเดียว ไม่แก้ source)
-  - ทำอะไร: T6 dashboard `QVBoxLayout` ถูกใช้จริงอีกครั้งใน f131255 (รายการแอปที่ยังไม่ครบ) -> เอาออกจากรายการ UNUSED (test "ทุก import ถูกใช้" ยังคุมอยู่); AC-16 x4 ตรวจ `user_version == เลข migration ล่าสุด` แทน 2 ตายตัว (spec AC-41 อนุญาต); test_ui: คอลัมน์ Upload TC/Result ย้ายไป index 10 (เพิ่มคอลัมน์ Status ที่ 8, f131255) และอัปโหลดใช้ `getOpenFileNames` (spec "การเปลี่ยนแปลงตามคำขอผู้ใช้ 2026-11-25")
-
-- [x] T54: `schtasks` ไม่เด้ง console จาก GUI (🟢)
-  - ไฟล์: src/uat_tracker/services/scheduler.py, tests/test_scheduler_no_window.py (ใหม่)
-  - ทำอะไร: ทุก `subprocess.run(["schtasks", ...])` ส่ง `creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)`
-
-- [x] T55: build.ps1 — read-me ต้องมี .txt เดียวใน packaging/, pin PyInstaller, comment/indent (🟢)
-  - ไฟล์: build.ps1, requirements-build.txt (ใหม่), README.md, tests/test_build_script.py (ใหม่ ตรวจข้อความในสคริปต์เท่านั้น ไม่รัน build)
-  - ทำอะไร: fail ชัดเจนถ้า `packaging/*.txt` ไม่ใช่ 1 ไฟล์พอดี; `requirements-build.txt` pin PyInstaller ตามที่ติดตั้งใน venv (build.ps1 แค่ตรวจ/เตือนเวอร์ชัน ไม่ติดตั้ง); comment `-NoBuild` + indent else block
-
-- [x] T56: test flush ของ dropdown Status ตรวจว่า save จริงผ่าน `write_workbook` (🟢)
-  - ไฟล์: tests/test_status_dropdown.py
-  - ทำอะไร: `test_review_flush_on_real_excel_values_no_reset_and_no_dv_note` เขียน remark 1 เซลล์ผ่าน `write_workbook` จริง (fake COM sheet ที่เก็บค่าเซลล์ใน dict, header + DV ผ่าน `ComSheet` จริง) ตรวจว่า save 1 ครั้ง (เพราะเซลล์ ไม่ใช่ DV), close, ไม่มี Delete/Add, `status_dv_set` ว่าง
-  - 09-Dec (developer): `pytest -q` 1406 passed / 0 failed
-
-## ช่วงวันที่ของโปรเจกต์ (date window) ต่อโปรเจกต์ (09-Dec-2026) — spec/design section "2026-12-09 — ... ช่วงวันที่ของโปรเจกต์ (date window) ..."
-
-> AC ในหัวข้อนี้คือ AC-W1..W24 ของ spec section นี้ ผู้ใช้อนุมัติ Q1-Q3 ตามข้อแนะนำ test ใหม่ทั้งหมดอยู่ใน `tests/test_date_window.py` (qa-tester) ใช้ `tmp_path`, monkeypatch `uat_tracker.services.projects.now_iso` เป็นค่าคงที่ ข้อมูลสมมติเท่านั้น (`App-A`, `Tester One`, `pmo@example.com`, `<Company>`, `Contoso`) ห้ามใช้ชื่อบริษัท / คนจริง ห้ามแก้ test เดิม ยกเว้น `OLD_LONG` ใน `tests/test_short_config.py` **หลังหัวหน้าแจ้งผลอนุมัติ** (design ความเสี่ยงข้อ 1) — test เดิมอื่นที่ fail ให้รายงานหัวหน้าก่อน (design ความเสี่ยงข้อ 2-3)
-> เลข T57-T59 เว้นไว้ให้งานเก็บตกที่ทำพร้อมกัน
-
-- [x] T60: `services/date_window.py` — สูตรค่าเริ่มต้น (Create / จากวันที่) + exception นอก window
-  - ไฟล์: src/uat_tracker/services/date_window.py (ใหม่), tests/test_date_window.py (ใหม่)
-  - ทำอะไร: ค่าคงที่ (`SANITY`, `MIN_DATES = 10`, `CREATE_MONTHS_BEFORE/AFTER = 6/18`, `DATA_MARGIN_MONTHS = 3`, `P_LOW/P_HIGH = 5/95`, `SYSTEM_EDITOR`), `month_start`, `month_end`, `window_for_create`, `window_from_dates` (nearest-rank ด้วย integer `(p * n + 99) // 100` ห้ามใช้ float; < 10 ค่า -> สูตร Create), `OutsideWindow` mixin (`field`, `value`, `start`, `end`), `window_message` (EN, รูปแบบวันที่ `fmt` DD-Mon-YYYY, มี `window` + `Settings > Project`, ไม่มี `config.toml`), `check_in_window`; ยังไม่แตะไฟล์อื่น; test ระดับฟังก์ชัน: 2026-12-09 -> 2026-06-01..2028-06-30, 2027-08-31 -> 2027-02-01..2029-02-28, ข้ามปี / ก.พ. ปีอธิกสุรทิน, ชุดวันที่แบบ AC-W3 -> 2027-01-01..2028-06-30, ชุดแบบ AC-W4 (21 ค่า) -> 2026-05-01..2027-06-30, 9 ค่า / 0 ค่า -> สูตร Create, n ที่ float ceil ผิด (เช่น 60) ได้ rank ถูก
-  - AC ที่ครอบคลุม: AC-W1, AC-W2, AC-W4, AC-W5 (ส่วนสูตร)
-
-- [x] T61: `dates_in_workbook` — อ่านวันที่ทั้ง 3 ชีตบน copy ด้วยกติกาเดิม + sanity range
-  - ไฟล์: src/uat_tracker/services/date_window.py, tests/test_date_window.py
-  - ทำอะไร: `dates_in_workbook(path, header_overrides)` ตาม design: `TemporaryDirectory` + `copy_shared` -> `read_sheets` (defs `with_overrides`) -> `NORMALIZERS[name](rows, SANITY)` -> เก็บค่าจาก `fields[k]` + `fields[k + "_history"]` ของทุก `k in DATE_FIELDS` (import ภายในฟังก์ชันแบบ lazy); ไม่แตะไฟล์จริง (sha / mtime เท่าเดิม); test: workbook จาก `build_workbook` ที่มี ambiguous `10/8/2027`, bad `24/09/206`, `1/4/1900` ปน -> ไม่ถูกนับ (window จาก `window_from_dates` เท่ากับกรณีไม่มีค่าเหล่านั้น), ประวัติ `a => b` นับทั้งสองค่า, วันที่จริงของ Excel (`datetime`) นับ, header override ใช้ได้, ไฟล์ต้นฉบับไม่เปลี่ยน
-  - AC ที่ครอบคลุม: AC-W7 (และส่วนอ่านไฟล์ของ AC-W3, AC-W4)
-
-- [x] T62: ตั้ง window ตอนสร้าง / นำเข้า / migrate โปรเจกต์
-  - ไฟล์: src/uat_tracker/services/projects.py (`_new_project(..., dates=())`, `create_project`, `_import_file`, `_workbook_dates` ใหม่), src/uat_tracker/services/migrate_multi.py (`insert_project` ~บรรทัด 190), tests/test_date_window.py
-  - ทำอะไร: `_new_project` คำนวณ `window_from_dates(dates, date.fromisoformat(ts[:10]))` จาก `ts = now_iso()` ตัวเดียวกับ `created_at` แล้วใส่ `window_start` / `window_end` ใน dict ของ `insert_project` (transaction เดิม ไม่เพิ่ม event, detail ของ event "created" / "imported" ไม่เปลี่ยน); create ส่ง `dates=()`; `_import_file` (ครอบทั้ง `import_project` และ `import_project_link`) เรียก `_workbook_dates` หลังผ่าน validate / ชื่อซ้ำ / name — error ใด ๆ -> `log.warning` + `[]` (ไม่ทำให้ import fail); `migrate_multi` ใส่ `base.window_start/end` (ISO); test: AC-W1, W2 (ผ่าน `create_project` + `project_config`), AC-W3 (config `[rules]` 2026-08-01..2027-03-31 ไม่มีผล + import ครั้งแรกด้วย `run_import(open_project cfg)` ไม่มี review `out_of_window` และ field ไม่ `NULL`), AC-W4 (หลัง import ครั้งแรก `29/09/2028` / `1/4/1900` เข้า review, 20 ค่าปกติไม่เข้า), AC-W5 (< 10 ค่า และ 0 ค่า), AC-W6 (fake library แบบ `tests/test_excel_link.py`), AC-W8 (migrate single-file ด้วย base window 2026-08-01..2027-12-31), `_workbook_dates` ล้ม (monkeypatch raise) -> import สำเร็จ + สูตร Create
-  - AC ที่ครอบคลุม: AC-W1, AC-W2, AC-W3, AC-W4, AC-W5, AC-W6, AC-W8
-
-- [x] T63: backfill window ของโปรเจกต์เดิมใน `open_app_db` + precedence
-  - ไฟล์: src/uat_tracker/services/date_window.py (`backfill_windows`), src/uat_tracker/services/projects.py (`open_app_db`), tests/test_date_window.py
-  - ทำอะไร: `backfill_windows(appdb, base, now)` ตาม design (SELECT ก่อน ไม่มีแถวว่าง -> ไม่เปิด write transaction; ใน `transaction()` อ่านซ้ำ, เติมเฉพาะคอลัมน์ที่ว่างด้วย `base`, event action `"window"` editor `"system"` detail `"<start> .. <end> (migrated)"`, รวม archived); `open_app_db` เรียกหลังสร้าง `AppDb` ห่อ `try/except Exception` -> `log.warning` แล้วคืน appdb ตามปกติ; test: AC-W9 (A / B archived / C ตั้งแล้ว, config ไม่มี `[rules]`), AC-W10 (`load_config` ของ toml ที่มี `[rules]` 2026-08-01..2027-12-31), AC-W11 (เปิดครั้งที่สอง ไม่มี event ใหม่ ค่าเท่าเดิม), AC-W12 (`project_config` ได้ค่าใน app.db แม้ config `[rules]` ต่างกัน), AC-W13 (`load_config` ไฟล์ว่าง = 2026-08-01..2027-03-31 และ start > end ยัง `ValueError`), backfill raise (monkeypatch) -> `open_app_db` ไม่ raise; ยืนยันว่าเส้นทาง CLI (`cli._pick_project`) ผ่าน `open_app_db`
-  - AC ที่ครอบคลุม: AC-W9, AC-W10, AC-W11, AC-W12, AC-W13
-
-- [x] T64: error นอก window ใน edits / items / resolve (ไม่มี `config.toml`)
-  - ไฟล์: src/uat_tracker/services/edits.py, src/uat_tracker/services/items.py, src/uat_tracker/services/resolve.py, tests/test_date_window.py
-  - ทำอะไร: `OutsideWindowEditError(OutsideWindow, EditError)` ใน edits.py, `OutsideWindowResolveError(OutsideWindow, ResolveError)` ใน resolve.py; แทนการตรวจ 3 จุด (`edits.py:95-98`, `items._in_window`, `resolve.py:67-69`) ด้วย `check_in_window`; จุด re-wrap `except EditError -> ResolveError` ใน `resolve_conflict` คงข้อมูล window (`OutsideWindowResolveError`) ถ้าเป็น `OutsideWindow`; ลำดับการตรวจอื่นเหมือนเดิม; test: AC-W14 (`edit_item` 2027-05-10 กับ window 2026-08-01..2027-03-31 -> raise `EditError` ที่เป็น `OutsideWindow`, attr ครบ, `Settings` อยู่ใน `str(exc)`, ไม่มี `config.toml`, ค่าใน DB / pending / audit ไม่เปลี่ยน), AC-W15 (`add_task` / `add_application` / `add_defect` และ `resolve_review` แบบเดียวกัน), AC-W23 (สแกน `src/uat_tracker/services/*.py` ไม่มี `change the window in config.toml`), `tests/test_sync.py::test_dates_outside_window_refused` ยังผ่าน
-  - AC ที่ครอบคลุม: AC-W14, AC-W15, AC-W23
-
-- [x] T65: i18n 3 key + UI แสดงข้อความแปลของ error นอก window
-  - ไฟล์: src/uat_tracker/ui/i18n.py, src/uat_tracker/ui/dialogs.py (`error_text` ใหม่ + 4 จุด except), src/uat_tracker/ui/screens/conflicts.py (2 จุด), src/uat_tracker/ui/screens/defects.py (1 จุด), src/uat_tracker/ui/screens/history.py (1 จุด), src/uat_tracker/ui/screens/settings.py (`proj.window_note` เปิด `wrap_text`), tests/test_date_window.py
-  - ทำอะไร: เพิ่ม `proj.window_out`, `proj.window_rereading` และแก้ `proj.window_note` ตามตารางใน design (EN / TH ครบ placeholder ตรงกัน); `error_text(exc)`: `OutsideWindow` -> `t("proj.window_out", field=field_label(exc.field), date=fmt(exc.value), start=fmt(exc.start), end=fmt(exc.end))` (lazy import `field_label` จาก `screens/conflicts.py`) อื่น ๆ -> `str(exc)`; เปลี่ยน `error(self, str(exc))` เป็น `error(self, error_text(exc))` เฉพาะจุดที่ระบุใน design (ข้อความ error อื่นเหมือนเดิมทุกตัวอักษร); test: AC-W16 (TH มี `Settings`, `01-Aug-2026`, `31-Mar-2027`; EN มี `Settings > Project`; ทั้งสองไม่มี `config.toml`), AC-W17 (3 key ไม่ว่าง + placeholder เท่ากัน), error ที่ไม่ใช่ window ได้ `str(exc)` เดิม, test i18n เดิมผ่าน
-  - AC ที่ครอบคลุม: AC-W16, AC-W17
-
-- [x] T66: Settings — เปลี่ยน window แล้วอ่าน Excel ใหม่ทันที
-  - ไฟล์: src/uat_tracker/services/projects.py (`reread_after_window` ใหม่), src/uat_tracker/ui/screens/settings.py (`_save`, `_reread_after_window` ใหม่), tests/test_date_window.py
-  - ทำอะไร: `reread_after_window(cfg, repo, editor)` -> `None` เมื่อไม่มีไฟล์ / ไฟล์หาย / `S_PAUSED`, ไม่งั้น `run_import(cfg, repo, editor=editor)` (channel import, ไม่แก้ importer — design ยืนยันแล้วว่า re-import sha เดิมปิด review `out_of_window` เป็น `superseded` และคืนค่าวันที่); `_save`: จำ `window_changed`; ถ้าเปลี่ยน -> หลัง `reload_cfg` เรียก `_reread_after_window()` = `app.restart_sync()` แล้ว `run_in_worker(t("proj.window_rereading"), job, done, failed)` โดย job ถือ `project_repo(cfg)` + `sync_locked(cfg)`; `done` -> `info(set.saved)` + `refresh_all`; `failed` -> `error(friendly(exc))` + `refresh_all`; ไม่เปลี่ยน window -> โค้ดเดิมทุกบรรทัด (ไม่มี restart / import); test: AC-W18 service (import ด้วย 2026-08-01..2027-03-31 -> `10/05/2027` เป็น `NULL` + review open -> `set_window` 2026-08-01..2027-12-31 -> `reread_after_window` -> field = 2027-05-10, review ไม่อยู่ใน `open_reviews()`, sha ไฟล์เท่าเดิม) + AC-W18 UI (`_save` ด้วย fake app, spy `restart_sync`, `wait_for_workers()`), AC-W19 (หดเป็น ..2027-02-28 -> 2027-03-15 เป็น `NULL` + review `out_of_window` ใหม่), AC-W20 (บันทึกโดย window เท่าเดิม -> `reread_after_window` / `run_import` / `SyncService.pull` / `restart_sync` ไม่ถูกเรียก), paused / ไฟล์หาย -> คืน `None` ไม่ raise
-  - AC ที่ครอบคลุม: AC-W18, AC-W19, AC-W20
-
-- [x] T67: เอกสาร — `config.full.example.toml` และ README (รออนุมัติแก้ `OLD_LONG`)
-  - ไฟล์: config.full.example.toml (คอมเมนต์ใต้ `[rules]` บรรทัด 17), README.md (บรรทัด 55), tests/test_date_window.py, tests/test_short_config.py (`OLD_LONG` บรรทัดคอมเมนต์ `[rules]` เท่านั้น — **qa-tester หลังหัวหน้าแจ้งผลอนุมัติ**)
-  - ทำอะไร: แทนคอมเมนต์ตามร่างใน design (ASCII, ไม่มี BOM, มี `Settings`, ค่า `date_window_start/end` active คงเดิม) และแถว README "Date window" ตามร่าง (ไม่มี `date_window_start`, มี `Settings`); ไม่แตะ `config.example.toml` / `config.demo.toml` / `packaging/`; test: AC-W21 (คอมเมนต์ใน section `[rules]` มี `Settings`, `test_ac_k6_*` / `test_ac_k7_*` ผ่าน), AC-W22 (แถว Date window ของ README); ถ้ายังไม่ได้อนุมัติ ให้รายงานว่า `test_old_long_embedded_matches_full_reference` fail เพราะงานนี้ (คาดไว้)
-  - AC ที่ครอบคลุม: AC-W21, AC-W22
-
-- [x] T68: รัน test ทั้งหมด + ตรวจไม่ถดถอย
-  - ไฟล์: (ไม่มี source — แก้เฉพาะถ้า test ไม่ผ่าน)
-  - ทำอะไร: `pytest -q` ทั้งหมด; ยืนยันว่า test เดิมผ่านโดยไม่แก้ โดยเฉพาะ `tests/test_short_config.py` (AC-K1..K13 ยกเว้น `OLD_LONG` ที่อนุมัติ), `tests/test_sync.py`, `tests/test_import.py`, `tests/test_projects.py`, `tests/test_excel_link.py`, `tests/test_link_other_org.py`, `tests/test_ui_relink_link.py`, `tests/test_status_dropdown.py`, `tests/test_t15_template_docs.py`, `tests/test_optional_excel_path.py`, `tests/test_delete_project.py`, `tests/test_ui.py` (design ความเสี่ยงข้อ 2: โปรเจกต์ที่ create / import ใน test ได้ window ใหม่); หา test ของ B2 (AC-8..AC-12 section "Sync bug fixes") และรายงานว่าพบ / ผ่านหรือไม่ (design ความเสี่ยงข้อ 3); fail ใหม่ให้รายงานหัวหน้าก่อนแก้ test เดิม
-  - AC ที่ครอบคลุม: AC-W24
-  - 09-Dec (developer): T60-T68 done; `tests/test_date_window.py` 59 passed; full `pytest -q` 1465 passed / 0 failed (existing tests untouched except the approved `OLD_LONG` [rules] comment in tests/test_short_config.py); B2 (AC-8..AC-12 of "Sync bug fixes") tests not found by name in tests/ (design risk 3)
-
-## แก้จาก Code Review 2026-12-09 (🟡 ข้อ 1-2) — ผู้ใช้อนุมัติแก้ทั้งสองข้อ
-
-- [x] T69: reread หลังเปลี่ยน window ชน `SyncBusy` แล้วสั่งอ่านใหม่ไม่ได้ (🟡 ข้อ 1)
-  - ไฟล์: src/uat_tracker/services/importer.py (`S_REREAD`, `request_reread`, `reread_editor`, ล้าง flag ใน `run_import`), src/uat_tracker/services/sync.py (`pull`, `_import(reread_by)`), src/uat_tracker/ui/screens/settings.py (`_reread_after_window`), src/uat_tracker/services/projects.py (docstring `reread_after_window`), src/uat_tracker/ui/i18n.py (`proj.window_reread_later`), tests/test_reread_pending.py (ใหม่), tests/test_date_window.py (assertion ของ test busy เดิม 1 บรรทัด + ชื่อ test)
-  - ทำอะไร: เมื่อ window เปลี่ยน Settings เก็บ setting `sync.reread_window` = JSON `{editor, start, end}` ใน DB ของโปรเจกต์ **ก่อน** `restart_sync()`; `SyncService.pull` ถ้ามีคำขอที่ตรงกับ window ของ cfg และไฟล์มีอยู่ -> อ่านไฟล์แม้ sha เดิม ด้วย `run_import(cfg, repo, editor=<ผู้ที่บันทึก Settings>)` (channel import เหมือน reread เดิม); `run_import` ที่สำเร็จด้วย window เดียวกับคำขอ (reread ทันที / sync / Import from Excel) ล้าง flag ใน transaction เดียวกับข้อมูล; sync ที่ยังใช้ window เก่าไม่รับคำขอและไม่ล้าง; paused / ไฟล์หาย -> flag ค้างจนอ่านได้ (Import from Excel / relink); ยังทำ reread ทันทีเหมือนเดิม; `SyncBusy` -> info `proj.window_reread_later` ("จะอ่านใหม่อัตโนมัติในการซิงก์รอบถัดไป") หรือ `set.saved` ถ้า sync อ่านไปแล้ว; ไม่สลับลำดับ restart/reread (เหตุผล: ถ้า reread ก่อน restart, SyncThread เก่าที่ยังใช้ window เก่าอาจอ่านไฟล์ทับหลัง reread ทำให้วันที่กลับเป็น NULL อีก)
-- [x] T70: ข้อความ TH ของ `proj.window_out` ชี้ไปเมนูภาษาไทย (🟡 ข้อ 2)
-  - ไฟล์: src/uat_tracker/ui/i18n.py, tests/test_date_window_qa.py (assertion ข้อความ TH เดิม 2 จุด), tests/test_reread_pending.py
-  - ทำอะไร: TH "... แก้ช่วงวันที่ได้ที่ ตั้งค่า (Settings) > โปรเจกต์" (AC-W16 ยังมี `Settings`); ตรวจ key TH ใหม่อื่น (`proj.window_note`, `proj.window_rereading`) ไม่มีการอ้างเมนู Settings
-  - 09-Dec (developer): T69-T70 done; tests/test_reread_pending.py 14 ใหม่; full `pytest -q` 1512 passed / 0 failed
+  - 11-Dec QA: `pytest -q` ทั้งชุด 2066 passed / 5 failed — failure ไม่เกี่ยวกับงานนี้: 3 ข้อ scheduler (`test_hardening.py::test_install_creates_new_tasks_then_removes_old_named_ones`, `::test_old_tasks_kept_when_new_ones_could_not_be_created`, `test_scheduler_no_window.py::test_every_schtasks_call_hides_the_console` — ValueError คำสั่ง schtasks ยาวเกิน 261 ตัวอักษร เพราะ path ของ repo/.venv ใน OneDrive ยาว, source ไม่ได้แก้ = ปัญหาสภาพแวดล้อม) + 2 ข้อ `tests/test_sync_b2.py` (untracked, ac10/ac11 excel_path ใหม่ sync ไม่ตาม — known pre-existing)
+  - test เดิมของ projects / settings / ui ผ่านโดยไม่แก้
 
 ## Database Connector handoff — งานที่ยังเปิด (Round 22, live contract ใน design "Live contract — Database Connector handoff")
 
@@ -214,3 +50,135 @@
     7. ข้อมูลโปรเจกต์ไม่เปลี่ยน
   - AC: AC-H11, AC-H14, AC-H19–AC-H25, AC-H27 (ข้อความ AC อยู่ใน `git show 798bdcb:docs/spec.md`)
   - Dependency/blocker: รอ Connector T3 (pipe listener) + T4 (ACK จาก main thread) ฝั่ง repo Connector
+  - หมายเหตุ Round 23: ทำรวมกับ T98 ได้ (exe ใหม่มี handoff แล้ว) ข้อ 4 "Profile ไม่ตรง" เปลี่ยนความหมายตาม D23-6
+
+## Round 23: Database Connector — จับคู่ application กับ Group (11-Dec-2026) — spec/design section "2026-12-11 — Round 23"
+
+> AC ในหัวข้อนี้ = AC-G1..AC-G32 ของ spec Round 23. ลำดับงาน (ตาม preference ผู้ใช้): **developer ทำ T86–T94 ให้ครบก่อน** → QA รอบเดียว T95–T96 → T97 build + รัน test ทั้งชุดทั้งสอง repo → T98 ผู้ใช้ตรวจ E2E
+> `<CONN>` = `%USERPROFILE%\OneDrive - <Company>\Desktop\OFSAA\automate\database_connect_gui\` (repo อื่น, ผู้ใช้อนุมัติให้แก้ — Q-G7; ห้าม commit / ลบไฟล์ใน repo นั้นโดยไม่ได้รับอนุมัติ; test ของ repo นั้นใช้ unittest: `python -m unittest discover -s tests -p "test_*.py"`)
+> ระหว่าง developer phase: developer รัน test เดิมที่เกี่ยวข้องเพื่อตรวจว่าไม่พังเอง แต่ไม่ต้องเขียน test ใหม่ (QA ทำใน T95/T96); test เดิมที่ขัดกับ spec ใหม่ให้จดไว้ใน task ให้ QA ปรับ
+
+### (A) Planning Progress — developer
+
+- [x] T86: app.db — migration 005 + AppDb mapping / path
+  - ไฟล์: src/uat_tracker/storage/migrations_app/005_connector_group.sql (ใหม่), src/uat_tracker/storage/app_db.py
+  - ทำอะไร: ตาราง `connector_group(app_key PK, profile_name, group_name)` (`CREATE TABLE IF NOT EXISTS`, ไม่แก้ 001–004); `CONNECTOR_PATH_KEY = "connector.path"`; `AppDb.connector_group(app_key)` -> `(profile, group) | None`; `AppDb.set_connector_group(app_key, profile, group)` แบบ upsert (`ON CONFLICT(app_key) DO UPDATE`); path ใช้ `get_setting` / `set_setting` เดิม; ไม่ trim ค่า profile/group
+  - AC ที่ครอบคลุม: AC-G14, AC-G15, AC-G16, AC-G17, AC-G18 (ส่วน storage)
+  - dev done, waiting QA (11-Dec-2026)
+
+- [x] T87: services/connector_groups.py — อ่าน `script_groups.json` + pre-select + filter
+  - ไฟล์: src/uat_tracker/services/connector_groups.py (ใหม่)
+  - ทำอะไร: `GroupListStatus`, `ConnectorGroup`, `GroupList`, `read_groups(exe_path)`, `name_matches(group, text)`, `preselect_index(groups, application, current)` ตาม design (ใช้ `launcher_problem` / `resolve_launcher` / `lookup_key` จาก `connector_handoff`, `collapse` จาก `parsing.text`); อ่านด้วย `read_bytes()` อย่างเดียว; ไม่ raise; ไม่ log; ไม่เก็บ `query` / field อื่น; ไม่ import Qt
+  - AC ที่ครอบคลุม: AC-G1, AC-G2, AC-G3, AC-G4, AC-G5, AC-G8 (logic), AC-G9, AC-G10 (logic)
+  - dev done, waiting QA (11-Dec-2026)
+
+- [x] T88: connector_handoff.py — group-only request + เลือก target / path
+  - ไฟล์: src/uat_tracker/services/connector_handoff.py
+  - ทำอะไร: `HandoffTarget.script_name: str | None = None` + property `group_only`; `encode_request` ไม่ใส่ key `script_name` เมื่อ None (request มี script ต้องเหมือนเดิมทุก byte); `connector_exe_path(stored, conn)`; `choose_target(stored, conn, application)` -> `(target, "app_db" | "config" | "")`; `GROUP_MESSAGE_OUTCOMES` + `message_key(outcome, group_only=False)`; `hand_off` / pipe / launch / timeouts / log ไม่แก้
+  - AC ที่ครอบคลุม: AC-G6, AC-G21, AC-G22, AC-G24
+  - dev done, waiting QA (11-Dec-2026) — `connector_exe_path` ใช้ `Path(stored)` ตาม design (ไม่ strip ค่า path เอง แค่ตรวจว่าไม่ว่างหลัง strip)
+
+- [x] T89: i18n — key ใหม่ TH/EN
+  - ไฟล์: src/uat_tracker/ui/i18n.py
+  - ทำอะไร: เพิ่ม `tp.conn_change`, `tp.conn_line_group`, `tp.conn_line_config`, `tp.conn_line_none`, `tp.connector_tip_group`, `conn.group.{ok,not_found,ambiguous,profile_mismatch,invalid}`, `conn.pick_{title,label,secondary,browse,browse_title,missing,unreadable,empty}`; แก้ข้อความ `tp.connector_no_map` (ให้เลือก group) และ `conn.profile_mismatch` (ความหมายใหม่ D23-6) ตามตาราง i18n ใน design; ทุก key มีทั้ง EN/TH; ไม่มี path / payload ในข้อความ; `tp.conn_line_group` ตรงตัวอักษรตาม AC-G25
+  - AC ที่ครอบคลุม: AC-G23 (ข้อความ), AC-G25 (ข้อความ), AC-G31 (key ครบ)
+  - dev done, waiting QA (11-Dec-2026) — ปุ่ม TH ของ `tp.conn_change` = "เปลี่ยน group" (design ระบุแค่ EN)
+
+- [x] T90: GroupPickerDialog
+  - ไฟล์: src/uat_tracker/ui/connector_dialog.py (ใหม่)
+  - ทำอะไร: `GroupPickerDialog(appdb, conn, application, current=None, parent=None)` ตาม design: combo editable เดียว + filter (`set_filter`, `visible_groups`), ข้อความรอง "<n> scripts · profile <p>", pre-select ด้วย `preselect_index`, `selected()`, OK enabled ⇔ มี selection จริง, ข้อความสถานะ missing / unreadable / empty, Browse… (`QFileDialog.getOpenFileName` เรียกผ่านโมดูลนี้ ให้ test monkeypatch ได้) บันทึก `CONNECTOR_PATH_KEY` ทันทีแล้ว `reload()`; dialog ไม่เขียน mapping
+  - AC ที่ครอบคลุม: AC-G7, AC-G8, AC-G9, AC-G10, AC-G11, AC-G12, AC-G13
+  - dev done, waiting QA (11-Dec-2026) — เพิ่ม helper `first_line(application)` ในโมดูลนี้ (ใช้ร่วมกับ Test Progress); filter ทำผ่าน `QSortFilterProxyModel` subclass ที่เรียก `name_matches`; ข้อความรองวาดเป็นบรรทัดที่สองด้วย delegate (`SECONDARY_ROLE`) + label `detail` ใต้ combo
+
+- [x] T91: Test Progress — ปุ่ม, บรรทัดข้อมูล, Change group, flow ส่ง request
+  - ไฟล์: src/uat_tracker/ui/screens/test_progress.py
+  - ทำอะไร: ตาม design หัวข้อ "Test Progress screen": `_appdb()`, `_connector_state()`, `_update_conn_btn()` ใหม่ (enabled เมื่อมี application ทุก role), แถว `conn_info` + `conn_change_btn` ใต้ `top`, `_open_connector` / `_change_group` / `_pick_and_send` / `_send`, path จาก `connector_exe_path` (ค่าเดียวกับที่ dialog ใช้), ข้อความผ่าน `message_key(outcome, target.group_only)`; Cancel = ไม่เขียน ไม่ส่ง; ไม่แตะ repo / Excel / `refresh_all` / `config.toml`
+  - test เดิมที่คาดว่าจะขัด (ให้ QA ปรับใน T95): `tests/test_ui_connector.py::test_no_or_incomplete_mapping_disabled`, `tests/test_ui_connector_qa.py::test_no_map_tooltip_names_first_line` และ test ที่ assert disabled เพราะไม่มี mapping
+  - AC ที่ครอบคลุม: AC-G6, AC-G16, AC-G17, AC-G18, AC-G19, AC-G20, AC-G21, AC-G22, AC-G23, AC-G25, AC-G26
+  - dev done, waiting QA (11-Dec-2026) — แถว `conn_info` + `conn_change_btn` อยู่ที่ `self.lay` index 1; `_connector_target()` เดิมถูกแทนด้วย `_connector_state()`
+
+- [x] T92: README — หัวข้อ "Database Connector handoff"
+  - ไฟล์: README.md
+  - ทำอะไร: อธิบายการกดปุ่มครั้งแรก -> เลือก group ใน dialog (Browse… เลือก `DatabaseConnector.exe` ถ้าหาไม่เจอ), mapping + path เก็บใน `app.db` ของเครื่องนี้ (per PC, ใช้ทุกโปรเจกต์, ไม่หายเมื่อแตก zip ใหม่), `script_groups.json` ต้องอยู่โฟลเดอร์เดียวกับ exe, "Change group", Connector สลับ profile ให้แต่ไม่ connect / ไม่รัน, `[[connector.mapping]]` ใน config.toml ยังใช้ได้เป็นทางเลือกเดิม (app.db ชนะ); ต้องใช้ Connector รุ่นที่ build ใน Round 23
+  - AC ที่ครอบคลุม: AC-G31 (README)
+  - dev done, waiting QA (11-Dec-2026)
+
+### (C) Database Connector repo (`<CONN>`) — developer
+
+- [x] T93: handoff_protocol.py — `script_name` optional + resolve ใน profile ที่ขอ — QA ผ่าน (T96, 11-Dec-2026)
+  - ไฟล์: `<CONN>`/handoff_protocol.py
+  - ทำอะไร: `REQUIRED_FIELDS` (4 field) ใช้ตรวจ `missing_field`; `ALLOWED_FIELDS` / `FORBIDDEN_FIELDS` เดิม; `HandoffRequest.script_name: Optional[str] = None`; ถ้ามี key `script_name` ต้องผ่าน `_is_valid_name` (null / ว่าง / ไม่ใช่ str -> `invalid`); แทน `resolve_script_target` / `ResolvedScriptTarget` ด้วย `resolve_handoff_target(groups, profile_name, group_name, script_name, known_profiles, current_profile)` -> `ResolvedTarget(profile_name, group_name, script_index | None, switch_profile)` ลำดับตรวจตาม design (profile ไม่อยู่ใน `known_profiles` -> `profile_mismatch`; profile ปัจจุบันต่างกัน **ไม่** error); ไม่แก้ `groups`; อัปเดต docstring โมดูล
+  - test เดิมที่จะขัด (ให้ QA ปรับใน T96): `tests/test_handoff_protocol.py` (`test_missing_fields_rejected` ส่วน script_name, `test_profile_mismatch_checked_before_search`, การเรียก `resolve_script_target`), `tests/test_handoff_protocol_qa.py` (profile_mismatch เพราะ current ต่าง, `test_current_profile_empty_is_mismatch`, การเรียก resolve)
+  - AC ที่ครอบคลุม: AC-G27, AC-G28
+
+- [x] T94: database_connect_gui.py — สลับ profile + เลือก group อย่างเดียว — QA ผ่าน (T96, 11-Dec-2026)
+  - ไฟล์: `<CONN>`/database_connect_gui.py (แก้เฉพาะ import บรรทัด ~32, `show_script_groups_dialog` inner `refresh_scripts` / `select_target`, และ section handoff ~14983–15125)
+  - ทำอะไร: import `resolve_handoff_target`; `_apply_handoff_request` ตามลำดับ 1–7 ใน design (`known_profiles` จาก `self.saved_profiles`, `_handoff_may_apply()` ก่อนสลับ profile); `_handoff_switch_profile(name)` = `profile_combo.set(name)` + `on_profile_selected()`; `refresh_scripts(select_index=None, select_none=False)`; `select_target(group_name, script_index: Optional[int])` (None = ไม่เลือก script, focus รายการ group); `_handoff_note` + `_report_handoff(request_id, status, note=None)`; ข้อความ log group-only / สลับ profile / `PROFILE_MISMATCH` / `NOT_FOUND` ตาม design; ไม่ connect / ไม่ run
+  - test เดิมที่จะขัด (ให้ QA ปรับใน T96): `tests/test_handoff_dispatch.py::test_profile_mismatch_does_not_switch_or_select` + `make_gui` (ต้องมี `saved_profiles`), `tests/test_handoff_e2e.py::test_profile_mismatch_keeps_profile_and_selection`, `tests/test_handoff_qa.py` (~บรรทัด 154)
+  - AC ที่ครอบคลุม: AC-G29, AC-G29a, AC-G29b
+
+### QA รอบเดียว (หลัง T86–T94 เสร็จ)
+
+- [x] T95: QA Planning Progress — test ใหม่ + ปรับ test เดิมที่ขัด spec
+  - ไฟล์: tests/test_connector_groups.py (ใหม่), tests/test_ui_connector_group.py (ใหม่), ปรับเฉพาะจุดใน tests/test_ui_connector.py, tests/test_ui_connector_qa.py, tests/test_connector_handoff.py (`CONN_KEYS` + key ใหม่)
+  - ทำอะไร: `read_groups` ทุกสถานะ + รูปแบบ dict / list เก่า + ไม่มี `query` ในผล + ไฟล์ไม่เปลี่ยน (เนื้อหา + mtime) + ไม่มีข้อความจากไฟล์ใน log (caplog); pre-select / filter; migration 005 บน app.db เวอร์ชัน 4 ที่มีข้อมูล + เปิดซ้ำ; upsert key collapse; ใช้ข้ามโปรเจกต์ (AppDb เดียวกัน); mapping อยู่ครบเมื่อ config เปลี่ยน; ไม่เขียน tracker.db / Excel / config.toml; `encode_request` group-only 4 field และ request แบบมี script เท่าเดิมทุก byte; `connector_exe_path` / `choose_target` ลำดับความสำคัญ; UI: ใช้ `ctx.app = SimpleNamespace(appdb=AppDb(tmp_path / "app.db"))`, fake `GroupPickerDialog` / `QFileDialog` / `hand_off` / `run_in_worker` (pytest-qt / offscreen ตามแนว test_ui_connector.py), ทุก role, บรรทัดข้อมูล 3 แบบ, Change group OK/Cancel, ข้อความ group-only ทุก ACK, ข้อความไม่มี path/payload; ใช้ชื่อสมมติเท่านั้น; ปรับ test Round 22 เฉพาะที่ขัด AC-G19 / ข้อความที่เปลี่ยน และรายงานหัวหน้าว่าแก้ test ใดเพราะอะไร (ห้ามลบ test)
+  - AC ที่ครอบคลุม: AC-G1–AC-G26, AC-G31, AC-G32
+  - 11-Dec QA: ผ่าน — ใหม่ `tests/test_connector_groups.py` (139) + `tests/test_ui_connector_group.py` (80); ปรับ `tests/test_connector_handoff.py` เฉพาะ `CONN_KEYS` (+ key Round 23); test Round 22 เดิม (ไม่มี appdb) ผ่านโดยไม่แก้; ชุดเต็ม 2066 passed / 5 failed ไม่เกี่ยวกับ Round 23 (ดู T28)
+
+- [x] T96: QA Database Connector — test ใหม่ + ปรับ test เดิมที่ขัด spec (unittest) — ผ่าน 11-Dec-2026: unittest ทั้งชุด 1879 tests OK (ใหม่ 45 ใน tests/test_handoff_group.py)
+  - ไฟล์: `<CONN>`/tests/test_handoff_group.py (ใหม่), ปรับเฉพาะจุดใน `<CONN>`/tests/test_handoff_protocol.py, test_handoff_protocol_qa.py, test_handoff_dispatch.py, test_handoff_e2e.py, test_handoff_qa.py
+  - ทำอะไร: parse group-only ผ่าน / `script_name` null-ว่าง-ไม่ใช่ str = invalid / field แปลก-ต้องห้าม-ขาด = invalid เหมือนเดิม; resolve: profile ไม่มีใน known -> profile_mismatch, not_found / ambiguous ทั้ง group และ script, `switch_profile` ถูก, profile ปัจจุบันต่างไม่ error, `groups` ไม่ถูกแก้; apply group-only: Script Groups เปิด, group ถูกเลือก, `scripts_box` ไม่มี selection, EXECUTION_METHODS ไม่ถูกเรียก, ACK ok, log มี request_id + status + ข้อความ group-only; สลับ profile: `load_profile_data` ถูกเรียกด้วย profile ที่ขอ, status "Not Connected", ไม่ connect/run, log บอก profile; profile เท่ากัน -> ไม่เรียก `load_profile_data`; busy -> busy และไม่สลับ; resolve ไม่ได้ -> ไม่สลับ; แบบมี script + สลับ profile -> เลือก script; รันชุด `python -m unittest discover -s tests -p "test_*.py"` ทั้งหมดใน `<CONN>` ต้องผ่าน; รายงานหัวหน้าว่าแก้ test เดิมใดเพราะอะไร (ห้ามลบ test)
+  - AC ที่ครอบคลุม: AC-G27, AC-G28, AC-G29, AC-G29a, AC-G29b
+
+### Build + test ทั้งชุด (หลัง T95–T96 ผ่าน)
+
+- [x] T97: Build DatabaseConnector.exe ใหม่ + รัน test ทั้งสอง repo
+  - ไฟล์: `<CONN>`/dist/DatabaseConnector_<YYYY-MM-DD วันที่ build>/ (ใหม่: DatabaseConnector.exe, db_profiles.json, script_groups.json) — ไม่มี source เปลี่ยน
+  - ทำอะไร:
+    1. รัน test ทั้งชุดก่อน build: ใน repo นี้ `pytest -q`; ใน `<CONN>` `python -m unittest discover -s tests -p "test_*.py"` — ไม่ผ่านห้าม build ให้รายงานหัวหน้า (แยก failure ที่มีอยู่ก่อนรอบนี้ เช่น T20/T28/T38 ออกจาก failure ใหม่)
+    2. บันทึกสภาพ `dist/DatabaseConnector_2026-12-03/` ก่อน build (ชื่อไฟล์ + ขนาด + LastWriteTime / hash)
+    3. ถ้าโฟลเดอร์ `dist/DatabaseConnector_<date>/` มีอยู่แล้ว ให้หยุดรายงานหัวหน้า (ไม่เขียนทับ)
+    4. ตรวจ `python -m PyInstaller --version` ใน `<CONN>`; ไม่มี -> หยุด `[!]` รายงานหัวหน้า (ไม่ติดตั้งเอง)
+    5. build (cwd = `<CONN>`, ไฟล์ build/spec ชั่วคราวไว้นอก repo เช่น scratchpad): `python -m PyInstaller --noconfirm --onefile --windowed --name DatabaseConnector --distpath "dist\DatabaseConnector_<date>" --workpath "<temp>\pyi-build" --specpath "<temp>\pyi-spec" database_connect_gui.py` + `--hidden-import` สำหรับ driver ที่ติดตั้งอยู่และ SQLAlchemy โหลดแบบ dynamic (อย่างน้อยตรวจ `pymysql`; `oracledb` / `pyodbc` / `openpyxl` ถูก import ในโค้ดแล้ว) — option ของ build เดิมไม่มีบันทึก (ความเสี่ยง R4) ให้จดคำสั่งที่ใช้จริงไว้ใน task นี้
+    6. copy `<CONN>`/db_profiles.json และ `<CONN>`/script_groups.json ไปข้าง exe ใหม่ (ไม่ copy ไฟล์อื่น)
+    7. ตรวจว่า `dist/DatabaseConnector_2026-12-03/` เหมือนข้อ 2 ทุกไฟล์; ไม่ commit อะไรใน `<CONN>` (dist / json อยู่ใน .gitignore)
+    8. รายงาน: path exe ใหม่, คำสั่ง build, ผล test ทั้งสอง repo
+  - AC ที่ครอบคลุม: AC-G30 (ส่วน build), AC-G32, AC-G24 (test Round 22 ยังผ่าน)
+  - ผล 11-Dec-2026: Connector unittest 1885 OK (ก่อน build); Planning Progress ใช้ผล QA (2085 passed, 3 failures เฉพาะ env: scheduler + path .venv ยาว)
+    - exe: `<CONN>`/dist/DatabaseConnector_2026-12-11/DatabaseConnector.exe (55,632,312 bytes) + db_profiles.json + script_groups.json (copy อย่างเดียว)
+    - option ของ build เดิม (ตรวจจาก exe 2026-12-03): onefile, windowed (PE subsystem GUI), Python 3.14, มี pymysql/oracledb/pyodbc/openpyxl/numpy/pandas
+    - คำสั่งที่ใช้จริง (cwd = `<CONN>`, PyInstaller 6.22.3, `C:\Python314\python.exe`): `python -m PyInstaller --noconfirm --onefile --windowed --name DatabaseConnector --distpath "dist/DatabaseConnector_2026-12-11" --workpath <scratchpad>/pyi/build --specpath <scratchpad>/pyi/spec --hidden-import handoff_protocol --hidden-import handoff_windows --hidden-import pymysql --hidden-import pg8000 --hidden-import oracledb --hidden-import pyodbc --hidden-import openpyxl --hidden-import sqlalchemy.dialects.mysql.pymysql --hidden-import sqlalchemy.dialects.postgresql.pg8000 --hidden-import sqlalchemy.dialects.oracle.oracledb --hidden-import sqlalchemy.dialects.mssql.pyodbc database_connect_gui.py`
+    - ตรวจ: archive ใน exe มี handoff_protocol, handoff_windows, driver ทั้ง 4 + SQLAlchemy dialect; subsystem GUI; launch แล้วหน้าต่าง "Database Connector" ขึ้น (responding) แล้วปิดด้วย CloseMainWindow ปิดเองได้ตามปกติ ไม่มี process ค้าง
+    - `dist/DatabaseConnector_2026-12-03/` ไม่เปลี่ยน (ชื่อไฟล์ + ขนาด + mtime + sha256 ตรงกันทั้งก่อนและหลัง); ไม่มี build/ หรือ .spec ใน `<CONN>`; ไม่ commit
+    - หมายเหตุ: launch แล้ว app เขียน `db_profiles.json` ข้าง exe ใหม่ทับ (เฉพาะ `db_password` เปลี่ยน เพราะ DPAPI เข้ารหัสใหม่ทุกครั้งที่ save; ขนาดและ key เหมือนเดิม) และสร้าง `logs/run_2026-12-11.log`; pg8000 ไม่มีใน exe เดิม แต่ครั้งนี้ใส่เข้าไปด้วยเพราะ source ใช้ `postgresql+pg8000`
+
+- [ ] T98: E2E กับ exe ใหม่ (ผู้ใช้ตรวจเอง — manual checklist)
+  - ปิด Connector ตัวเก่าทุกตัวก่อน (single-instance); ใช้ข้อมูลทดสอบ ไม่แสดง credential แล้วบันทึกผลที่นี่:
+    1. Planning Progress: กดปุ่มที่ application ที่ยังไม่มี mapping -> dialog แจ้งหา group ไม่เจอ -> Browse… เลือก exe ใหม่ -> รายการ group ขึ้น + pre-select ถูก -> OK
+    2. Connector เปิดขึ้น (launch ครั้งเดียว), สลับ profile ให้ถ้าต่าง (Not Connected), Script Groups เปิดที่ group นั้น, ไม่มี script ถูกเลือก, ไม่ connect / ไม่รัน; Planning Progress แสดง `conn.group.ok`
+    3. กดปุ่มอีกครั้ง -> ไม่ถาม ส่งทันที; บรรทัดข้อมูลแสดง group/profile; Change group -> เลือก group อื่น -> Connector เปลี่ยนตาม
+    4. Connect เองแล้วกด ▶ Run Group / เลือก script แล้ว ▶ Run Script ได้ตามปกติ; กดปุ่มใน Planning Progress ระหว่าง Connector กำลังรัน -> `busy` และ profile ไม่ถูกสลับ
+    5. application ที่มีแค่ `[[connector.mapping]]` -> เลือก script แบบ Round 22 (สลับ profile ให้ถ้าต่าง)
+    6. exe ใหม่เปิด / connect ได้ทุก db_type ที่ใช้งานจริง (ตรวจ R4)
+    7. `dist/DatabaseConnector_2026-12-03/` ยังอยู่เหมือนเดิม
+  - AC ที่ครอบคลุม: AC-G30 (E2E), รวม checklist T85 ที่ยังค้าง
+  - ตรวจเพิ่ม (review 🟡2, ผู้ใช้เลือกให้คงพฤติกรรมเดิม 11-Dec): เมื่อปุ่มทำให้ Connector สลับ profile, SQL ที่พิมพ์ค้างใน editor หลักถูกแทนด้วย SQL ของ profile ใหม่ (เหมือนสลับด้วยมือ) — ตรงตาม README
+
+## Follow-ups 11-Dec
+
+- [x] T99: ข้อความ `conn.no_path` / `conn.path_not_found` บอกทางเลือก Browse… (Round 23)
+  - ไฟล์: `src/uat_tracker/ui/i18n.py`
+  - ทำอะไร: EN/TH บอกให้เปิด Database Connector เอง หรือกด "Change group" แล้วเลือก .exe ด้วย Browse… (หรือ connector_path ใน config.toml); ไม่มี placeholder
+  - QA passed 11-Dec-2026: tests/test_followups_t99_t100.py
+
+- [x] T100: Sync B2 — เปลี่ยน Excel path ใน Settings (single-file) แล้ว sync ยังใช้ไฟล์เดิม (AC-10, AC-11, AC-12)
+  - ไฟล์: `src/uat_tracker/ui/screens/settings.py` (`_save`), `src/uat_tracker/ui/main_window.py` (`restart_sync`, `_start_own_sync`), `src/uat_tracker/ui/context.py` (`Ctx.restart_sync`), `src/uat_tracker/ui/i18n.py` (`set.restart`)
+  - สาเหตุ: SyncThread ของ MainWindow ถือ cfg ตอนเปิดแอป; `_save` แค่ `reload_cfg` ไม่ restart sync (restart มีเฉพาะเส้นทาง window ของโปรเจกต์ผ่าน AppController)
+  - แก้: path เปลี่ยน -> `ctx.restart_sync()` (MainWindow หยุด thread เดิม เริ่ม SyncThread ใหม่ด้วย cfg ใหม่; ไม่ทำอะไรเมื่อ AppController เป็นเจ้าของ sync); path ไม่เปลี่ยน -> ไม่ restart
+  - test: `tests/test_sync_b2.py`
+  - QA passed 11-Dec-2026: tests/test_sync_b2.py + tests/test_followups_t99_t100.py (B5 AC-27/35 not in place: restart_sync drops the old thread after stop() wait like AppController — see QA note)
+
+- [x] T101: Connector — สลับ profile ไม่สำเร็จระหว่าง handoff (bug จาก QA)
+  - ไฟล์: `<CONN>`/database_connect_gui.py (`load_profile_data`, `_handoff_switch_profile`, `_apply_handoff_request`, `_drain_handoff`, `_HANDOFF_SWITCH_FAILED`), `<CONN>`/tests/test_handoff_group.py
+  - ทำอะไร: คืน `profile_combo` เป็น profile เดิม, ไม่มี messagebox ระหว่าง handoff (log ชนิด error ใน log ของ Connector), ACK `busy` + ข้อความ "สลับเป็น Profile ... ไม่สำเร็จ" (ไม่ใช่ `not_found`) — ดู design.md Round 23 หมายเหตุ T101
+  - QA passed 11-Dec-2026: Connector 1885 tests OK incl. `<CONN>`/tests/test_handoff_group_qa.py; note: mid-way load failure leaves fields partly from the new profile and Not Connected

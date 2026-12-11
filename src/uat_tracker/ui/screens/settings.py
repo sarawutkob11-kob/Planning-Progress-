@@ -385,6 +385,7 @@ class SettingsScreen(Screen):
             self.dry.setChecked(True)
             return
         excel = self.excel.text().strip() if self.excel is not None else ""
+        new_excel = excel if excel and (cfg.excel_path is None or excel != str(cfg.excel_path)) else None
         window_changed = False
         try:
             if app and cfg.project_id:
@@ -397,7 +398,7 @@ class SettingsScreen(Screen):
             save_settings(repo, self.ctx.actor, fail_pct=self.fail.value(), dry_run=self.dry.isChecked(),
                           pmo_email=self.pmo.text() if self.manager else None,
                           email_time=self.time.time().toString("HH:mm"),
-                          excel_path=excel if excel and (cfg.excel_path is None or excel != str(cfg.excel_path)) else None)
+                          excel_path=new_excel)
             key = self.api_key.text().strip()
             typed = self.ai_model.text().strip()
             if self.manager and (key or typed != weekly_ai.model_of(repo, cfg)):
@@ -411,6 +412,8 @@ class SettingsScreen(Screen):
         self.ctx.reload_cfg()
         if window_changed:
             return self._reread_after_window()
+        if new_excel is not None and self.ctx.restart_sync:
+            self.ctx.restart_sync()                    # B2: the sync reads, writes and watches the new file
         info(self, t("set.saved"))
         self.ctx.refresh_all()
 

@@ -224,6 +224,65 @@ TEXT: dict[str, tuple[str, str]] = {      # key: (English, Thai)
     "tp.up_dest_sp": ("OneDrive uploads it to SharePoint: {u}", "OneDrive จะอัปโหลดขึ้น SharePoint: {u}"),
     "tp.up_complete": ("TC/Result Complete is now Complete.", "TC/Result Complete เป็น Complete แล้ว"),
     "tp.select": ("Select an app first.", "กรุณาเลือกแอปก่อน"),
+    # Round 22: hand off the selected application to Database Connector (selects a script, runs nothing)
+    "tp.connector": ("Open in Database Connector", "เปิดใน Database Connector"),
+    "tp.connector_tip": ('Select script "{script}" (group "{group}", profile "{profile}") in Database Connector. '
+                         "It does not run anything.",
+                         'เลือก Script "{script}" (Group "{group}", Profile "{profile}") ใน Database Connector '
+                         "— ไม่รันอะไร"),
+    "tp.connector_no_map": ('No Database Connector script is set for "{app}". Add it under [connector] in '
+                            "config.toml.",
+                            '"{app}" ยังไม่มี mapping ไป Script ของ Database Connector — เพิ่มได้ใน [connector] '
+                            "ของ config.toml"),
+    "conn.working": ("Opening Database Connector...", "กำลังเปิด Database Connector..."),
+    "conn.ok": ('Database Connector has selected script "{script}" (group "{group}"). Check the SQL there and '
+                "press ▶ Run Script yourself. Nothing has been run.",
+                'Database Connector เลือก Script "{script}" (Group "{group}") ไว้แล้ว ตรวจ SQL แล้วกด ▶ Run Script '
+                "ใน Database Connector เอง — ยังไม่มีการรันใด ๆ"),
+    "conn.not_found": ('Database Connector did not find group "{group}" / script "{script}" in its current '
+                       "profile. Check the names (renamed?) and fix the mapping in config.toml.",
+                       'Database Connector ไม่พบ Group "{group}" / Script "{script}" ใน Profile ที่เปิดอยู่ '
+                       "ตรวจชื่อ (ถูก rename หรือไม่) แล้วแก้ mapping ใน config.toml"),
+    "conn.ambiguous": ('Database Connector found more than one script named "{script}" in group "{group}", so '
+                       "it selected none. Give the script a unique name, then fix the mapping.",
+                       'Database Connector พบ Script ชื่อ "{script}" ใน Group "{group}" มากกว่าหนึ่งรายการ '
+                       "จึงไม่เลือกให้ ตั้งชื่อ Script ไม่ให้ซ้ำแล้วแก้ mapping"),
+    "conn.profile_mismatch": ('Database Connector is on another profile. Switch it to profile "{profile}" and '
+                              "press Connect there, then try again.",
+                              'Database Connector เปิด Profile อื่นอยู่ สลับเป็น Profile "{profile}" แล้วกด '
+                              "Connect ใน Database Connector เอง จากนั้นลองใหม่"),
+    "conn.invalid": ("Database Connector refused the request (format or version). Ask the administrator to "
+                     "check that both programs are up to date.",
+                     "Database Connector ปฏิเสธคำขอ (รูปแบบหรือเวอร์ชันไม่ถูกต้อง) แจ้งผู้ดูแลให้ตรวจเวอร์ชัน"
+                     "ของทั้งสองโปรแกรม"),
+    "conn.busy": ("Database Connector is busy (running something or a window is open). Try again later.",
+                  "Database Connector กำลังทำงานหรือมีหน้าต่างค้างอยู่ ลองใหม่ภายหลัง"),
+    "conn.no_path": ("Database Connector is not open and connector_path is not set in config.toml. Open "
+                     "Database Connector yourself, then try again.",
+                     "Database Connector ไม่ได้เปิดอยู่ และไม่ได้ตั้ง connector_path ใน config.toml กรุณาเปิด "
+                     "Database Connector เอง แล้วลองใหม่"),
+    "conn.path_not_found": ("Database Connector is not open and the connector_path in config.toml was not found "
+                            "(or is not an .exe). Open Database Connector yourself, then try again.",
+                            "Database Connector ไม่ได้เปิดอยู่ และไม่พบไฟล์ตาม connector_path ใน config.toml "
+                            "(หรือไม่ใช่ .exe) กรุณาเปิด Database Connector เอง แล้วลองใหม่"),
+    "conn.launch_failed": ("Could not start Database Connector. Open it yourself, then try again.",
+                           "เปิด Database Connector ไม่สำเร็จ กรุณาเปิดเอง แล้วลองใหม่"),
+    "conn.start_timeout": ("Database Connector did not answer in time after starting. Try again, or open it "
+                           "yourself.",
+                           "เปิด Database Connector แล้วแต่ต่อไม่ได้ภายในเวลาที่กำหนด ลองใหม่ หรือเปิด "
+                           "Database Connector เอง"),
+    "conn.connect_failed": ("Could not connect to Database Connector. Try again.",
+                            "ต่อ Database Connector ไม่ได้ ลองใหม่"),
+    "conn.untrusted": ("Did not connect: the program answering is not Database Connector running as your "
+                       "Windows user. Nothing was sent.",
+                       "ไม่ได้ส่งคำขอ: โปรแกรมที่ตอบไม่ใช่ Database Connector ที่รันด้วย Windows user ของคุณ"),
+    "conn.ack_timeout": ("Database Connector did not reply in time. Nothing is confirmed; check Database "
+                         "Connector, then try again.",
+                         "Database Connector ไม่ตอบกลับภายในเวลาที่กำหนด ยังไม่ยืนยันผล ตรวจ Database Connector "
+                         "แล้วลองใหม่"),
+    "conn.bad_reply": ("Database Connector sent a reply that could not be read. Nothing is confirmed.",
+                       "Database Connector ตอบกลับไม่ถูกต้อง ยังไม่ยืนยันผล"),
+    "conn.error": ("Could not hand off to Database Connector.", "ส่งต่อไป Database Connector ไม่สำเร็จ"),
     # defects
     "def.board": ("Board", "บอร์ด"),
     "def.table": ("Table", "ตาราง"),

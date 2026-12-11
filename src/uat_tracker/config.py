@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import date, time
 from pathlib import Path
 
+from .parsing.text import cell_text, collapse
+
 DEFAULT_CONFIG_NAME = "config.toml"
 DEFAULT_DATA_DIR = "%LOCALAPPDATA%/PlanningProgress"
 APP_NAME = "Planning Progress"
@@ -57,6 +59,27 @@ class WeeklyAiConfig:
 
 
 @dataclass(frozen=True)
+class ConnectorMapping:
+    """One [[connector.mapping]] entry: application -> Database Connector script (names exact)."""
+    application: str          # as written in config.toml (matched with collapse())
+    profile_name: str         # exact, "" = not set
+    group_name: str
+    script_name: str
+
+    @property
+    def complete(self) -> bool:
+        """All three Connector names set (blank-only counts as not set; the values are sent unchanged)."""
+        return all(v.strip() for v in (self.profile_name, self.group_name, self.script_name))
+
+
+@dataclass(frozen=True)
+class ConnectorConfig:
+    """[connector] in config.toml (optional). Holds no credentials or connection details."""
+    connector_path: Path | None = None
+    mappings: tuple[ConnectorMapping, ...] = ()
+
+
+@dataclass(frozen=True)
 class Config:
     excel_path: Path | None       # None = not set in config.toml; a project's cfg always has it (app.db)
     data_dir: Path
@@ -77,6 +100,7 @@ class Config:
     weekly_ai: WeeklyAiConfig = field(default_factory=WeeklyAiConfig)
     # Per-project result files folder (app.db project.attachment_dir); None = <data_dir>/attachments.
     attachment_folder: Path | None = None
+    connector: ConnectorConfig = field(default_factory=ConnectorConfig)   # [connector] (Round 22)
 
     @property
     def db_path(self) -> Path:
@@ -190,6 +214,48 @@ def _load_weekly_ai(raw: dict, path: Path) -> WeeklyAiConfig:
     return WeeklyAiConfig(model=model, server_fallback=fb, prices=prices)
 
 
+_CONNECTOR_NAME_KEYS = ("profile_name", "group_name", "script_name")
+
+
+def _connector_name(entry: dict, key: str) -> str:
+    """A Connector name exactly as written; missing / not text -> "" (entry incomplete, no error)."""
+    v = entry.get(key)
+    return v if isinstance(v, str) else ""
+
+
+def _load_connector_mapping(entry, index: int, path: Path) -> ConnectorMapping:
+    if not isinstance(entry, dict):
+        raise ValueError(f"{path}: [connector] mapping must be [[connector.mapping]] tables")
+    app = entry.get("application")
+    if not isinstance(app, str) or not app.strip():
+        raise ValueError(f"{path}: [connector] mapping #{index}: application is missing or blank")
+    names = {k: _connector_name(entry, k) for k in _CONNECTOR_NAME_KEYS}
+    return ConnectorMapping(application=app, **names)        # any other key (e.g. password) is ignored
+
+
+def _load_connector(raw: dict, path: Path) -> ConnectorConfig:
+    """[connector]: connector_path + [[connector.mapping]]. Only the known keys are read."""
+    c = raw.get("connector", {})
+    if not isinstance(c, dict):
+        raise ValueError(f"{path}: [connector] must be a table")
+    p = c.get("connector_path", "")
+    if not isinstance(p, str):
+        raise ValueError(f"{path}: [connector] connector_path must be text")
+    entries = c.get("mapping", [])
+    if not isinstance(entries, list):
+        raise ValueError(f"{path}: [connector] mapping must be [[connector.mapping]] tables")
+    mappings: list[ConnectorMapping] = []
+    seen: set[str] = set()
+    for i, entry in enumerate(entries, start=1):
+        m = _load_connector_mapping(entry, i, path)
+        key = collapse(cell_text(m.application))
+        if key in seen:
+            raise ValueError(f'{path}: [connector] application "{m.application.strip()}" is listed twice')
+        seen.add(key)
+        mappings.append(m)
+    return ConnectorConfig(connector_path=_expand(p.strip()) if p.strip() else None, mappings=tuple(mappings))
+
+
 def load_config(path: str | Path | None = None) -> Config:
     path = Path(path) if path else Path.cwd() / DEFAULT_CONFIG_NAME
     if not path.exists():
@@ -213,6 +279,7 @@ def load_config(path: str | Path | None = None) -> Config:
         sync=_load_sync(raw),
         enable_clear_project=bool(raw.get("features", {}).get("enable_clear_project", False)),
         weekly_ai=_load_weekly_ai(raw, path),
+        connector=_load_connector(raw, path),
     )
     if cfg.window_start > cfg.window_end:
         raise ValueError(f"{path}: date_window_start is after date_window_end")

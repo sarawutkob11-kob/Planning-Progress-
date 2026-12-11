@@ -1278,6 +1278,8 @@ placeholder ตรงกันทั้งสองภาษา (`{field}`, `{da
 
 อ้างอิง: `docs/spec.md` section Discovery / clarification 2026-12-09, โดยเฉพาะ AC-I13..I25 และ draft workflow ล่าสุด
 
+> **ถูกแทน (superseded) 2026-12-09:** section นี้และ Addendum T71 ด้านล่างคงไว้เป็นประวัติ การออกแบบที่ใช้จริงอยู่ใน section "2026-12-09 — Round 22: handoff จาก Test Progress ไป Database Connector ผ่าน named pipe" ท้ายไฟล์ ส่วน import ผล export / preview / confirm, audit และ "ไม่สร้าง config key" ด้านล่าง **ไม่ใช้แล้ว**
+
 > **สถานะ: ร่างเพื่อออกแบบเท่านั้น** ผู้ใช้อนุมัติแนวทาง draft เพื่อให้ทำ design ต่อ ไม่ใช่อนุมัติ implementation. รุ่น/executable, interface, mapping, export format และ security ยังไม่ยืนยัน; ห้ามเริ่ม implementation จน T71 ปิด capability gate และมีการอนุมัติ implementation แยก
 
 ## ภาพรวมแนวทาง
@@ -1333,3 +1335,308 @@ T71 เป็นงานแรกและเป็น gate บังคับ:
 - **Manual fallback:** เปิด Connector ตามปกติ; ผู้ใช้เลือก Group/Script, กด Run และ export CSV/XLSX ผ่าน GUI; Planning Progress นำไฟล์เข้าเพื่อ validate/preview ก่อนผู้ใช้ยืนยัน import. ทางนี้ยังต้องกำหนดรูปแบบไฟล์, fields/mapping, ที่อยู่ไฟล์ และพฤติกรรมส่งผลกลับ.
 
 T71 จึงเป็น `[!]` blocked pending user decision และ owner approval; T72-T77 ยังคง blocked. ยังไม่มี implementation approval. ห้ามใช้ UI automation, เขียน `tracker.db` โดยตรง หรือเก็บ credentials ใน Planning Progress.
+
+---
+
+# 2026-12-09 — Round 22: handoff จาก Test Progress ไป Database Connector ผ่าน named pipe
+
+อ้างอิง: `docs/spec.md` section "Round 22" (AC-H1..AC-H29), contract ฝั่ง Connector = `database_connect_gui/docs/design.md` decisions D1–D8 + `handoff_protocol.py` (T2 ของ Connector: `PROTOCOL_VERSION = 1`, field `version`, `request_id` ตาม `[A-Za-z0-9_-]{1,64}`, ACK = `{"request_id": <id|null>, "status": <code>}`) และสรุป contract ท้าย `docs/tasks.md` ของ Connector
+
+> แทน section "Database Connector จากหน้า Test Progress (design draft)" ด้านบน งาน import ผล export, preview/confirm, audit ของ draft เดิม **ไม่ทำ** (นอกขอบเขต Round 22)
+> **Dependency:** Connector T1 (Windows named-pipe security spike) กำลังทำ — ชื่อ pipe, flags, framing (message/byte mode) และ timeout อาจเปลี่ยน design นี้จึงแยกส่วนนั้นไว้ในจุดเดียวที่ inject ได้ (ดู "ส่วนที่ขึ้นกับ Connector T1")
+
+## คำตอบผู้ใช้ (2026-12-09) สำหรับคำถาม Q-H1..Q-H7
+| ข้อ | คำตอบ / การตัดสิน |
+|---|---|
+| Q-H1 mapping | เก็บใน `config.toml` (untracked) section `[connector]`: `connector_path` + ตาราง `[[connector.mapping]]` แก้ด้วยมือ ไม่มีหน้าจอแก้ mapping. **key ที่ architect เสนอ = ชื่อ Application** (คอลัมน์ Application ของชีต Test Progress) เทียบด้วย `collapse()` (ช่องว่างหลายตัว = ตัวเดียว, ไม่สนตัวพิมพ์) — กติกาเดียวกับที่ importer ใช้ผูกแถว Excel กับ DB (`normalize_test_progress`: `key=(collapse(app),)`) ไม่ใช้ item ID `TP-<No.>` เพราะเปลี่ยนตามเลข No. ในไฟล์. ค่า = `profile_name`, `group_name`, `script_name` (ส่งแบบ exact ไม่ trim) |
+| Q-H2 สิทธิ์ | ทุก role ใช้ปุ่มได้ (ไม่มี `ctx.can`) — ปุ่มไม่เปลี่ยนข้อมูล |
+| Q-H3 launcher | `connector_path` ชี้ไฟล์ `.exe` ของ Connector; launch ตรง ๆ (`shell=False`) ไม่มี argument / payload ใน command line. design บังคับนามสกุล `.exe` (ไฟล์อื่น = ถือว่า path ใช้ไม่ได้ แบบ AC-H13) |
+| Q-H4 audit | ไม่มี audit log ของ handoff (default) — มีแค่ app log บรรทัดเดียวต่อครั้ง (request_id + status) |
+| Q-H5 ไม่มี mapping | ปุ่ม disabled + tooltip (default) |
+| Q-H6 ปุ่ม | EN `Open in Database Connector` / TH `เปิดใน Database Connector`; อยู่บน toolbar บนสุดของหน้า Test Progress **หลัง** `ดาวน์โหลดฟอร์มเปล่า` และ **ก่อน** `อัปโหลดไฟล์ผลทดสอบ` (กลุ่มปุ่มที่ทำกับแถวที่เลือก; `อัปเดตผล` ที่เป็นปุ่มหลักยังอยู่ขวาสุด) |
+| Q-H7 ระดับ mapping | **mapping เดียวใช้ร่วมทุกโปรเจกต์** (ตามชื่อ Application) — ง่ายที่สุด: `config.toml` เป็นไฟล์ต่อเครื่องอยู่แล้ว (เหมือน `connector_path`) และ `project_config()` ใช้ `dataclasses.replace(base, ...)` จึงส่งต่อ `cfg.connector` ไปทุกโปรเจกต์โดยไม่ต้องแก้ ข้อจำกัด: ชื่อ Application เดียวกันในสองโปรเจกต์ได้ Script เดียวกัน (ถ้าต้องแยกในอนาคต ต้องเป็น requirement ใหม่) |
+
+## ภาพรวมแนวทาง
+1. **Config** — เพิ่ม `ConnectorConfig` ใน `config.py` อ่าน `[connector]` (ไม่บังคับ). ไม่มี section = `connector_path=None`, ไม่มี mapping, แอปส่วนอื่นเหมือนเดิม (AC-H28). อ่านเฉพาะ 4 key ของ mapping (`application`, `profile_name`, `group_name`, `script_name`) + `connector_path`; key อื่น (เช่น `password`) **เพิกเฉย** ไม่ถูกเก็บใน dataclass จึงหลุดเข้า request ไม่ได้ (AC-H9 — เลือก "เพิกเฉย" ให้เหมือนตัวอ่าน config เดิมที่ไม่สน key ที่ไม่รู้จัก)
+2. **Service แบบ pure** `services/connector_handoff.py` — หา mapping, สร้าง request (allowlist 5 field), ตรวจ ACK, ตรวจ path, และ `hand_off()` ที่ทำ flow ทั้งหมดโดยรับ transport / launcher / clock / sleep / request_id เป็น parameter → test ด้วย fake ทั้งหมด (AC-H29). ไม่รับ `repo` / `cfg` ทั้งก้อน จึงแตะ `tracker.db` / Excel ไม่ได้โดยโครงสร้าง (AC-H10, AC-H25)
+3. **Transport Windows** `services/connector_pipe_win.py` — ctypes ล้วน (standard library, ไม่เพิ่ม dependency): ต่อ pipe, ตรวจ owner SID ของ server, เขียน/อ่านแบบมี timeout. ทุกค่าที่ขึ้นกับ Connector T1 (ชื่อ pipe, read mode, ขนาด) อยู่ในไฟล์นี้ไฟล์เดียวและ inject ได้
+4. **UI** `ui/screens/test_progress.py` — ปุ่มใหม่ enable ตาม selection จริงของตาราง + mapping; กดแล้วรัน `hand_off()` ใน `run_in_worker` เดิม (QThread + modal progress = UI ไม่ค้างและกดซ้ำไม่ได้) แล้วแสดงข้อความตามผลบน UI thread
+5. **i18n** — key ใหม่ `tp.connector*` และ `conn.*` (EN/TH) ข้อความแยกตามผลทุกกรณี
+
+## ไฟล์ที่สร้าง / แก้
+| ไฟล์ | หน้าที่ |
+|---|---|
+| `src/uat_tracker/config.py` (แก้) | `ConnectorMapping`, `ConnectorConfig`, `Config.connector`, `_load_connector()` เรียกใน `load_config` |
+| `src/uat_tracker/services/connector_handoff.py` (ใหม่) | `Outcome`, `HandoffTarget`, `HandoffTimeouts`, `HandoffResult`, `lookup_key`, `find_mapping`, `target_for`, `encode_request`, `decode_ack`, `launcher_problem`, `launch_connector`, `PipeTransport`/`PipeConnection` (Protocol), `PipeNotFound`/`PipeConnectError`, `default_transport`, `hand_off`, `message_key` |
+| `src/uat_tracker/services/connector_pipe_win.py` (ใหม่) | `WindowsPipeTransport`, `WindowsPipeConnection`, `default_pipe_name()`, `server_is_current_user()` (ctypes; import `ctypes.windll` แบบ lazy ในฟังก์ชัน — import module บนเครื่องที่ไม่ใช่ Windows ได้) |
+| `src/uat_tracker/ui/screens/test_progress.py` (แก้) | ปุ่ม `conn_btn`, `_selected_row_id`, `_connector_target`, `_update_conn_btn`, `_open_connector`, `_connector_done`, `_connector_failed` |
+| `src/uat_tracker/ui/i18n.py` (แก้) | key ตามตาราง i18n ด้านล่าง |
+| `README.md` (แก้) | หัวข้อสั้น ๆ วิธีตั้ง `[connector]` ใน `config.toml` (ค่าสมมติ) |
+| `tests/test_connector_config.py`, `tests/test_connector_handoff.py`, `tests/test_connector_pipe_win.py`, `tests/test_ui_connector.py` (ใหม่) | test ด้วย fakes ทั้งหมด |
+
+**ไม่แก้** `config.example.toml` / `config.full.example.toml`: `tests/test_short_config.py::test_old_long_embedded_matches_full_reference` เทียบ `OLD_LONG` กับ `config.full.example.toml` ทุกตัวอักษร — เพิ่มแม้แต่ comment จะทำ test เดิม fail (ต้องขออนุมัติแก้ test เดิม). spec ให้ "อาจ" เพิ่ม comment จึงเลือกเขียนใน README แทน
+
+## Config schema (`config.toml` — ค่าสมมติ)
+```toml
+[connector]
+# Path of the Database Connector .exe on this PC (optional). Not set or not found:
+# open Database Connector yourself, then press the button again.
+connector_path = "%LOCALAPPDATA%/Programs/DatabaseConnector/DatabaseConnector.exe"
+
+# One block per application (name as in the Test Progress sheet; spaces/case do not matter).
+# profile_name / group_name / script_name must match Database Connector exactly.
+[[connector.mapping]]
+application  = "App-A"
+profile_name = "UAT-Profile"
+group_name   = "UAT Checks"
+script_name  = "Check App-A"
+
+[[connector.mapping]]
+application  = "App-B"
+profile_name = "UAT-Profile"
+group_name   = "UAT Checks"
+script_name  = "Check App-B"
+```
+- ใช้ array of tables (`[[connector.mapping]]`) เพราะชื่อ Application มีช่องว่าง / ภาษาไทยได้ ไม่ต้อง quote เป็น TOML key
+- `connector_path`: string, ขยาย `%VAR%` / `~` ด้วย `_expand()` เดิม; ว่าง / ไม่มี = `None`. **ไม่ตรวจว่าไฟล์มีอยู่ตอนโหลด** (ตรวจตอนกดปุ่ม — AC-H13 และไฟล์อาจถูกติดตั้งทีหลัง)
+- กฎตอนโหลด (error = `ValueError` ข้อความชัดเจนแบบ section อื่นใน `load_config`):
+  - `[connector]` ไม่ใช่ table, `connector_path` ไม่ใช่ string, `mapping` ไม่ใช่ array of tables, entry ไม่มี `application` หรือว่าง → `ValueError`
+  - `application` ซ้ำ (หลัง `lookup_key`) → `ValueError` `[connector] application "<name>" is listed twice` (ไม่เดาว่าอันไหนถูก — แนวเดียวกับ D4)
+  - `profile_name` / `group_name` / `script_name` ไม่มี, ไม่ใช่ string หรือมีแต่ช่องว่าง → เก็บเป็น entry ที่ **ไม่ครบ** (ไม่ error) → ปุ่ม disabled + tooltip (AC-H2)
+  - ค่าที่เป็น string เก็บ **ตามที่เขียนทุกตัวอักษร** (ไม่ strip ไม่เปลี่ยนตัวพิมพ์ — AC-H3); การตรวจ "ว่าง" ใช้ `value.strip() == ""` แต่ค่าที่ส่งยังเป็นค่าเดิม
+
+## Interface สำคัญ
+
+### `config.py`
+```python
+@dataclass(frozen=True)
+class ConnectorMapping:
+    application: str          # as written in config.toml (match key = lookup_key(application))
+    profile_name: str         # exact, "" = not set
+    group_name: str
+    script_name: str
+
+    @property
+    def complete(self) -> bool: ...   # all three non-blank (strip() only for this check)
+
+@dataclass(frozen=True)
+class ConnectorConfig:
+    connector_path: Path | None = None
+    mappings: tuple[ConnectorMapping, ...] = ()
+
+# Config: new field (default keeps every existing Config equality test green)
+connector: ConnectorConfig = field(default_factory=ConnectorConfig)
+
+def _load_connector(raw: dict, path: Path) -> ConnectorConfig: ...
+```
+`apply_overrides` / `project_config` ไม่ต้องแก้ (`dataclasses.replace` คงค่า `connector`)
+
+### `services/connector_handoff.py`
+```python
+PROTOCOL_VERSION: int = 1                 # Connector handoff_protocol.PROTOCOL_VERSION
+VERSION_FIELD = "version"
+ACK_STATUSES = ("ok", "not_found", "ambiguous", "profile_mismatch", "invalid", "busy")
+MAX_ACK_BYTES = 4096
+
+class Outcome(str, Enum):
+    OK = "ok"; NOT_FOUND = "not_found"; AMBIGUOUS = "ambiguous"
+    PROFILE_MISMATCH = "profile_mismatch"; INVALID = "invalid"; BUSY = "busy"   # the 6 ACK statuses (D7)
+    NO_PATH = "no_path"                   # not running + connector_path not set (AC-H12)
+    PATH_NOT_FOUND = "path_not_found"     # not running + path missing / not a file / not .exe (AC-H13)
+    LAUNCH_FAILED = "launch_failed"       # OSError etc. from the launcher (AC-H16)
+    START_TIMEOUT = "start_timeout"       # launched, pipe not ready before the deadline (AC-H15)
+    CONNECT_FAILED = "connect_failed"     # pipe exists but cannot be used (busy instances / access / write error)
+    UNTRUSTED = "untrusted"               # pipe server is not the current Windows user (AC-H8)
+    ACK_TIMEOUT = "ack_timeout"           # no ACK in time (AC-H18)
+    BAD_REPLY = "bad_reply"               # unreadable / wrong ACK (AC-H17)
+    ERROR = "error"                       # anything unexpected (logged by type name only)
+
+@dataclass(frozen=True)
+class HandoffTarget:
+    profile_name: str; group_name: str; script_name: str
+
+@dataclass(frozen=True)
+class HandoffTimeouts:                    # Connector proposal; change after Connector T1
+    connect_s: float = 2.0                # one connect attempt (WaitNamedPipe)
+    startup_deadline_s: float = 10.0      # after launch, keep retrying until this
+    retry_interval_s: float = 0.5         # sleep between attempts while starting
+    ack_s: float = 5.0                    # > Connector's 2 s main-thread wait, so we get its 'busy'
+
+@dataclass(frozen=True)
+class HandoffResult:
+    outcome: Outcome
+    request_id: str | None
+    launched: bool
+
+class PipeNotFound(Exception): ...        # no listener (ERROR_FILE_NOT_FOUND) -> may launch
+class PipeConnectError(Exception): ...    # listener exists but connect failed -> never launch
+
+class PipeConnection(Protocol):
+    def server_is_current_user(self) -> bool: ...   # owner SID check (D5); fail closed
+    def allow_foreground(self) -> None: ...          # best effort, never raises
+    def write(self, data: bytes) -> None: ...        # OSError on failure
+    def read(self, max_bytes: int, timeout_s: float) -> bytes | None: ...   # None = timeout; OSError = broken
+    def close(self) -> None: ...
+
+class PipeTransport(Protocol):
+    def connect(self, timeout_s: float) -> PipeConnection: ...   # PipeNotFound / PipeConnectError
+
+def lookup_key(application: str | None) -> str: ...            # collapse(cell_text(application))
+def find_mapping(conn: ConnectorConfig, application: str | None) -> ConnectorMapping | None: ...
+def target_for(conn: ConnectorConfig, application: str | None) -> HandoffTarget | None: ...  # None = none / incomplete
+def new_request_id() -> str: ...                               # uuid.uuid4().hex (32 chars, matches Connector pattern)
+def encode_request(target: HandoffTarget, request_id: str) -> bytes: ...
+def decode_ack(data: bytes | None, request_id: str) -> Outcome: ...
+def launcher_problem(path: Path | None) -> Outcome | None: ... # NO_PATH / PATH_NOT_FOUND / None (usable)
+def launch_connector(path: Path) -> None: ...
+def default_transport() -> PipeTransport: ...                  # lazy import connector_pipe_win
+def hand_off(target: HandoffTarget, connector_path: Path | None, *, transport: PipeTransport,
+             launcher: Callable[[Path], None] = launch_connector,
+             timeouts: HandoffTimeouts = HandoffTimeouts(),
+             clock: Callable[[], float] = time.monotonic,
+             sleep: Callable[[float], None] = time.sleep,
+             request_id_fn: Callable[[], str] = new_request_id) -> HandoffResult: ...
+def message_key(outcome: Outcome) -> str: ...                  # f"conn.{outcome.value}"
+```
+รายละเอียด:
+- `encode_request` → `json.dumps({"version": 1, "request_id": id, "profile_name": ..., "group_name": ..., "script_name": ...}, ensure_ascii=True, separators=(",", ":")).encode("ascii")` — dict สร้างจาก 5 field นี้เท่านั้น (AC-H6). `ensure_ascii` ไม่เปลี่ยนค่าหลัง decode (exact)
+- `decode_ack` → `BAD_REPLY` ถ้า: `None`/ว่าง, ยาวเกิน `MAX_ACK_BYTES`, decode UTF-8 / JSON ไม่ได้, ไม่ใช่ object, ไม่มี `status` หรือไม่ใช่ 1 ใน 6, `request_id` ไม่ตรง (AC-H7, AC-H17). **ข้อยกเว้นเดียว:** `{"request_id": null, "status": "invalid"}` → `INVALID` เพราะ `encode_ack` ของ Connector ส่ง `null` เมื่อ parse request ไม่ได้ — ผลยังไม่ใช่สำเร็จ (ดูความเสี่ยงข้อ 4). field อื่นใน ACK เพิกเฉย
+- `launcher_problem`: `None` → `NO_PATH`; `not path.is_file()` หรือ `path.suffix.lower() != ".exe"` → `PATH_NOT_FOUND`; ไม่ค้นหา exe อื่นเอง (AC-H12/H13)
+- `launch_connector`: `subprocess.Popen([str(path)], shell=False, cwd=str(path.parent), stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL, close_fds=True, creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)` (flags เฉพาะ Windows; อื่น = 0) ไม่รอ process; argv มีแค่ path (AC-H14)
+
+### ลำดับใน `hand_off` (ส่ง request ได้สูงสุดครั้งเดียว, launch สูงสุดครั้งเดียว)
+1. `rid = request_id_fn()`; `launched = False`
+2. `conn = transport.connect(timeouts.connect_s)`
+   - `PipeConnectError` → `CONNECT_FAILED` (ไม่ launch — มี Connector อยู่แต่ใช้ไม่ได้)
+   - `PipeNotFound` → ข้อ 3
+   - ต่อได้ → ข้อ 4 (**ไม่เรียก launcher แม้ตั้ง path** — AC-H11)
+3. ไม่มี Connector: `p = launcher_problem(connector_path)` ถ้าไม่ `None` → คืน `p` (ไม่ launch, AC-H12/H13). `launcher(path)` raise (`OSError` หรืออื่น) → `LAUNCH_FAILED` (AC-H16). สำเร็จ → `launched = True`, `deadline = clock() + startup_deadline_s` แล้ววน: `remaining = deadline - clock()`; `<= 0` → `START_TIMEOUT` (AC-H15); `connect(min(connect_s, remaining))`; `PipeNotFound`/`PipeConnectError` → `sleep(min(retry_interval_s, remaining))` แล้ววนใหม่ (ไม่ launch ซ้ำ)
+4. ได้ `conn` (ปิดใน `finally` เสมอ): `server_is_current_user()` เป็น `False` → `UNTRUSTED` ไม่เขียนอะไร (AC-H8). `allow_foreground()` (best effort — ให้ Connector ยกหน้าต่างขึ้นหน้าได้; Windows ห้าม process ที่ไม่ได้อยู่หน้า steal focus). `write(encode_request(target, rid))` `OSError` → `CONNECT_FAILED`. `read(MAX_ACK_BYTES, ack_s)`: `None` → `ACK_TIMEOUT` (AC-H18); `OSError` (pipe ปิดก่อนตอบ) → `BAD_REPLY`; อื่น → `decode_ack`
+5. `except Exception` รอบทั้งหมด → `ERROR`; log `type(exc).__name__` เท่านั้น
+6. log บรรทัดเดียว: `log.info("connector handoff %s: %s (launched=%s)", rid, outcome.value, launched)` — ไม่มี payload, ชื่อ, SQL, path (AC-H27). ไม่ retry อัตโนมัติไม่ว่า status ใด (AC-H22, AC-H24) ไม่รอผล execution (AC-H25)
+
+### `services/connector_pipe_win.py` (ctypes, Windows)
+```python
+PIPE_PREFIX = r"\\.\pipe" + "\\"
+def current_user_sid() -> str: ...          # OpenProcessToken + GetTokenInformation(TokenUser) + ConvertSidToStringSidW
+def current_session_id() -> int: ...        # ProcessIdToSessionId(GetCurrentProcessId())
+def default_pipe_name() -> str: ...         # PLACEHOLDER until Connector T1/T3 fixes the name (see risks 1)
+
+class WindowsPipeTransport:                 # implements PipeTransport
+    def __init__(self, name_fn: Callable[[], str] = default_pipe_name,
+                 sid_check: Callable[[int], bool] | None = None,   # handle -> same user? (default: server_is_current_user)
+                 api: object | None = None) -> None: ...          # api = kernel32/advapi32 wrapper; tests pass a fake
+    def connect(self, timeout_s: float) -> "WindowsPipeConnection": ...
+
+class WindowsPipeConnection:                # implements PipeConnection
+    def server_is_current_user(self) -> bool: ...
+    def allow_foreground(self) -> None: ...
+    def write(self, data: bytes) -> None: ...
+    def read(self, max_bytes: int, timeout_s: float) -> bytes | None: ...
+    def close(self) -> None: ...
+
+def server_is_current_user(handle: int, api: object | None = None) -> bool: ...
+```
+- `connect`: `CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, None, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, None)` (SQOS: server ปลอมตัวเป็นผู้ใช้เราไม่ได้เกินระดับ identification). `ERROR_FILE_NOT_FOUND` → `PipeNotFound`; `ERROR_PIPE_BUSY` → `WaitNamedPipeW(name, ms ที่เหลือ)` แล้วลองใหม่ภายใน `timeout_s` → หมดเวลา `PipeConnectError`; error อื่น → `PipeConnectError`. read mode (`SetNamedPipeHandleState(PIPE_READMODE_MESSAGE)`) ใช้ตามผล Connector T1/T3 — constant `READ_MODE_MESSAGE: bool` ในไฟล์นี้
+- `server_is_current_user`: `GetNamedPipeServerProcessId` → `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` → `OpenProcessToken(TOKEN_QUERY)` → `GetTokenInformation(TokenUser)` → `EqualSid` กับ SID ของ process เรา. ขั้นใดล้ม → `False` (fail closed). ปิด handle ทุกตัว
+- `allow_foreground`: `AllowSetForegroundWindow(server_pid)` ผลล้มเหลวเพิกเฉย
+- `read`: วน `PeekNamedPipe` ทุก 50 ms จนมีข้อมูลหรือครบ `timeout_s` (`None`) แล้ว `ReadFile` หนึ่งครั้ง (`ERROR_MORE_DATA` / เกิน `max_bytes` → คืน bytes ที่เกิน limit ให้ `decode_ack` ตัดเป็น `BAD_REPLY`); `ERROR_BROKEN_PIPE` → `OSError`. ไม่ใช้ overlapped I/O (ง่ายกว่า, timeout ชัด)
+- ฟังก์ชันที่ไม่ใช่ Windows: `default_transport()` บนเครื่องอื่นคืน transport ที่ `connect` raise `PipeConnectError` (test ไม่เรียกของจริงอยู่แล้ว)
+
+### ส่วนที่ขึ้นกับ Connector T1 (แก้ได้ในจุดเดียว)
+| ค่า | อยู่ที่ | ค่าปัจจุบัน |
+|---|---|---|
+| ชื่อ pipe | `connector_pipe_win.default_pipe_name()` (inject `name_fn`) | placeholder `\\.\pipe\OFSAA_DatabaseConnector_Handoff_<user SID>_<session id>` — ต้องตรงกับ Connector T3 |
+| owner SID check | `connector_pipe_win.server_is_current_user` (inject `sid_check`) | TokenUser ของ server process == ของเรา |
+| read mode / framing | `connector_pipe_win.READ_MODE_MESSAGE`, `WindowsPipeConnection.read` | message mode, 1 request : 1 ACK |
+| timeout | `connector_handoff.HandoffTimeouts` (inject `timeouts`) | 2 / 10 / 0.5 / 5 วินาที |
+| version / field | `connector_handoff.PROTOCOL_VERSION`, `VERSION_FIELD` | `1`, `"version"` (ตาม `handoff_protocol.py` ของ Connector) |
+
+### UI (`ui/screens/test_progress.py`)
+```python
+self.conn_btn = button("")                         # after form_btn, before up_btn; every role (Q-H2)
+self.conn_btn.clicked.connect(self._open_connector)
+self._conn_running = False
+
+def _selected_row_id(self) -> str | None: ...       # from table.selectedItems() (NOT self.selected, which survives refresh)
+def _connector_target(self) -> tuple[HandoffTarget | None, str]: ...   # (target, tooltip)
+def _update_conn_btn(self) -> None: ...             # setEnabled(target is not None and not self._conn_running) + tooltip
+def _open_connector(self) -> None: ...
+def _connector_done(self, res: HandoffResult) -> None: ...
+def _connector_failed(self, exc: BaseException) -> None: ...
+```
+- `refresh()` ตั้งข้อความปุ่ม `t("tp.connector")` และเรียก `_update_conn_btn()` ท้ายฟังก์ชัน (หลัง `selectRow`); `_select()` เรียก `_update_conn_btn()` ทุกครั้ง (AC-H4)
+- `_connector_target`: ไม่มีแถวที่เลือก → `(None, t("tp.select"))` (AC-H1); มีแถว → `application = self._items.get(id, {}).get("application")` → `target_for(self.ctx.cfg.connector, application)`; `None` → `(None, t("tp.connector_no_map", app=<first_line ของชื่อ>))` (AC-H2); มี → `(target, t("tp.connector_tip", script=..., group=..., profile=...))`
+- `_open_connector`: ถ้า `_conn_running` หรือ target `None` → return (กันกดซ้ำ — AC-H5; กัน signal ที่ค้าง); ตั้ง `_conn_running = True`, `_update_conn_btn()`; จับ `target` และ `path = self.ctx.cfg.connector.connector_path` ไว้ในตัวแปร (worker ไม่แตะ `ctx` / repo); `run_in_worker(self, t("conn.working"), lambda: hand_off(target, path, transport=default_transport()), self._connector_done, self._connector_failed, name="connector")` — modal progress ของ `run_in_worker` กันคลิกที่อื่นด้วย
+- `_connector_done`: `_conn_running = False`, `_update_conn_btn()`; `OK` → `info(self, t("conn.ok", ...))`; อื่น ๆ → `error(self, t(message_key(res.outcome), ...))` (kwargs `profile/group/script` จาก target ที่ส่ง — ข้อความที่ไม่ใช้ placeholder ไม่เป็นไร). **ไม่เรียก** `ctx.refresh_all()` / repo ใด ๆ (AC-H10)
+- `_connector_failed` (กันไว้ — `hand_off` ไม่ควร raise): `_conn_running = False`, `_update_conn_btn()`, `error(self, t("conn.error"))` ไม่แสดง `str(exc)` (AC-H27)
+- test inject ได้ด้วย monkeypatch `test_progress.hand_off`, `test_progress.default_transport`, `test_progress.run_in_worker` (import ชื่อเข้า module)
+
+### i18n (AC-H26) — key ใหม่ (EN, TH)
+| key | EN | TH |
+|---|---|---|
+| `tp.connector` | Open in Database Connector | เปิดใน Database Connector |
+| `tp.connector_tip` | Select script "{script}" (group "{group}", profile "{profile}") in Database Connector. It does not run anything. | เลือก Script "{script}" (Group "{group}", Profile "{profile}") ใน Database Connector — ไม่รันอะไร |
+| `tp.connector_no_map` | No Database Connector script is set for "{app}". Add it under [connector] in config.toml. | "{app}" ยังไม่มี mapping ไป Script ของ Database Connector — เพิ่มได้ใน [connector] ของ config.toml |
+| `conn.working` | Opening Database Connector... | กำลังเปิด Database Connector... |
+| `conn.ok` | Database Connector has selected script "{script}" (group "{group}"). Check the SQL there and press ▶ Run Script yourself. Nothing has been run. | Database Connector เลือก Script "{script}" (Group "{group}") ไว้แล้ว ตรวจ SQL แล้วกด ▶ Run Script ใน Database Connector เอง — ยังไม่มีการรันใด ๆ |
+| `conn.not_found` | Database Connector did not find group "{group}" / script "{script}" in its current profile. Check the names (renamed?) and fix the mapping in config.toml. | Database Connector ไม่พบ Group "{group}" / Script "{script}" ใน Profile ที่เปิดอยู่ ตรวจชื่อ (ถูก rename หรือไม่) แล้วแก้ mapping ใน config.toml |
+| `conn.ambiguous` | Database Connector found more than one script named "{script}" in group "{group}", so it selected none. Give the script a unique name, then fix the mapping. | Database Connector พบ Script ชื่อ "{script}" ใน Group "{group}" มากกว่าหนึ่งรายการ จึงไม่เลือกให้ ตั้งชื่อ Script ไม่ให้ซ้ำแล้วแก้ mapping |
+| `conn.profile_mismatch` | Database Connector is on another profile. Switch it to profile "{profile}" and press Connect there, then try again. | Database Connector เปิด Profile อื่นอยู่ สลับเป็น Profile "{profile}" แล้วกด Connect ใน Database Connector เอง จากนั้นลองใหม่ |
+| `conn.invalid` | Database Connector refused the request (format or version). Ask the administrator to check that both programs are up to date. | Database Connector ปฏิเสธคำขอ (รูปแบบหรือเวอร์ชันไม่ถูกต้อง) แจ้งผู้ดูแลให้ตรวจเวอร์ชันของทั้งสองโปรแกรม |
+| `conn.busy` | Database Connector is busy (running something or a window is open). Try again later. | Database Connector กำลังทำงานหรือมีหน้าต่างค้างอยู่ ลองใหม่ภายหลัง |
+| `conn.no_path` | Database Connector is not open and connector_path is not set in config.toml. Open Database Connector yourself, then try again. | Database Connector ไม่ได้เปิดอยู่ และไม่ได้ตั้ง connector_path ใน config.toml กรุณาเปิด Database Connector เอง แล้วลองใหม่ |
+| `conn.path_not_found` | Database Connector is not open and the connector_path in config.toml was not found (or is not an .exe). Open Database Connector yourself, then try again. | Database Connector ไม่ได้เปิดอยู่ และไม่พบไฟล์ตาม connector_path ใน config.toml (หรือไม่ใช่ .exe) กรุณาเปิด Database Connector เอง แล้วลองใหม่ |
+| `conn.launch_failed` | Could not start Database Connector. Open it yourself, then try again. | เปิด Database Connector ไม่สำเร็จ กรุณาเปิดเอง แล้วลองใหม่ |
+| `conn.start_timeout` | Database Connector did not answer in time after starting. Try again, or open it yourself. | เปิด Database Connector แล้วแต่ต่อไม่ได้ภายในเวลาที่กำหนด ลองใหม่ หรือเปิด Database Connector เอง |
+| `conn.connect_failed` | Could not connect to Database Connector. Try again. | ต่อ Database Connector ไม่ได้ ลองใหม่ |
+| `conn.untrusted` | Did not connect: the program answering is not Database Connector running as your Windows user. Nothing was sent. | ไม่ได้ส่งคำขอ: โปรแกรมที่ตอบไม่ใช่ Database Connector ที่รันด้วย Windows user ของคุณ |
+| `conn.ack_timeout` | Database Connector did not reply in time. Nothing is confirmed; check Database Connector, then try again. | Database Connector ไม่ตอบกลับภายในเวลาที่กำหนด ยังไม่ยืนยันผล ตรวจ Database Connector แล้วลองใหม่ |
+| `conn.bad_reply` | Database Connector sent a reply that could not be read. Nothing is confirmed. | Database Connector ตอบกลับไม่ถูกต้อง ยังไม่ยืนยันผล |
+| `conn.error` | Could not hand off to Database Connector. | ส่งต่อไป Database Connector ไม่สำเร็จ |
+
+ทุกข้อความไม่มี SQL / credential / payload / path; อ้างได้เฉพาะชื่อ Profile/Group/Script (AC-H27). placeholder ของ EN และ TH ต้องเท่ากัน (แบบ test i18n เดิม)
+
+## Flow สรุป
+| สถานการณ์ | launch | ส่ง request | ผลที่แสดง |
+|---|---|---|---|
+| ไม่มีแถว / ไม่มี mapping | – | – | ปุ่ม disabled + tooltip |
+| Connector เปิดอยู่ | ไม่ | 1 ครั้ง | ตาม ACK 6 แบบ / ack_timeout / bad_reply |
+| ไม่เปิด, ไม่มี path | ไม่ | ไม่ | `conn.no_path` |
+| ไม่เปิด, path ไม่พบ / ไม่ใช่ .exe | ไม่ | ไม่ | `conn.path_not_found` |
+| ไม่เปิด, path ใช้ได้ | 1 ครั้ง | 1 ครั้ง (ถ้าต่อทัน) | ตาม ACK / `conn.start_timeout` / `conn.launch_failed` |
+| owner SID ไม่ตรง | ไม่ (ถ้าเจอตอนแรก) | ไม่ | `conn.untrusted` |
+
+## Threading
+`hand_off` ทำงานใน `Job(QThread)` ของ `run_in_worker` (นานสุด ≈ startup 10 + ack 5 วินาที) — UI thread ไม่ block; modal progress box กันคลิกซ้ำ + flag `_conn_running` กันซ้ำในระดับปุ่ม; callback `done/failed` กลับมาที่ UI thread ผ่าน Qt signal ตาม pattern เดิม. worker ไม่เปิด DB (ไม่ต้องใช้ `project_repo` / `sync_locked`) และไม่แตะ widget
+
+## Data model / schema
+ไม่เปลี่ยน schema, ไม่มี migration, ไม่มี setting ใหม่ใน DB. เพิ่มเฉพาะ `Config.connector` (อ่านจาก `config.toml`)
+
+## แนวทาง test (qa-tester)
+- ค่าสมมติเท่านั้น (`App-A`, `UAT-Profile`, `UAT Checks`, `Check App-A`, path ใน `tmp_path`); ไม่มี pipe / process / DB ของ Connector จริง (AC-H29)
+- `FakeTransport` / `FakeConnection`: สคริปต์ลำดับผล connect (`PipeNotFound` / `PipeConnectError` / connection), `server_is_current_user`, ACK bytes หรือ `None`; บันทึก bytes ที่ write. `FakeClock` (`clock()` + `sleep()` เดินเวลา) และ launcher spy
+- AC-H6 / H9: `json.loads(written)` มี key = `{"version", "request_id", "profile_name", "group_name", "script_name"}` พอดี; config ที่มี `password = "x"` ใน mapping / `[connector]` → ไม่มี `"password"` / `"x"` ใน bytes และไม่มีใน `dataclasses.fields`
+- AC-H3: mapping ที่มีช่องว่างหน้า/หลัง และตัวพิมพ์ผสม → ส่งตรงทุกตัวอักษร; 2 แถวคนละ mapping → ส่งของแถวที่เลือก
+- AC-H10: สร้างโปรเจกต์/repo แบบ test UI เดิม, จด `load_items` + `pending` + sha ของ Excel ก่อน/หลัง flow ทุก outcome
+- UI: `QT_QPA_PLATFORM=offscreen`; monkeypatch `run_in_worker` ให้เรียกทันที (หรือไม่เรียก callback เพื่อทดสอบ AC-H5), `hand_off` spy, `info` / `error` spy
+- `connector_pipe_win`: fake `api` object (CreateFileW / WaitNamedPipeW / GetNamedPipeServerProcessId / token / EqualSid / PeekNamedPipe / ReadFile / WriteFile) — ทดสอบ mapping ของ error code และ fail-closed ของ SID check บนทุก OS
+
+## ความเสี่ยงและผลกระทบ
+1. **(ต้องแจ้ง Connector T1) ชื่อ pipe ต้องคำนวณได้โดยไม่รู้ที่อยู่ของ Connector:** design ฝั่ง Connector เดิมเสนอให้ชื่อ pipe รวม hash ของ `APP_DIR` ของ Connector. ถ้าใช้แบบนั้น Planning Progress จะต่อ Connector ที่เปิดอยู่ไม่ได้เมื่อไม่ได้ตั้ง `connector_path` (ขัด spec ข้อ 6 / AC-H11 ที่ให้ผู้ใช้เปิด Connector เองแล้วลองใหม่) และถ้าคำนวณจาก `connector_path` ก็ต้องรู้กติกา `APP_DIR` (frozen exe vs script). **ข้อเสนอ:** ให้ชื่อ pipe = prefix คงที่ + user SID + session id (ไม่มี `APP_DIR`) — ต้องตกลงกับ Connector T1; จนกว่าจะตกลง `default_pipe_name()` เป็น placeholder
+2. **ค่าที่อาจเปลี่ยนหลัง Connector T1:** ชื่อ pipe, message/byte mode, timeout — แยกไว้ในตาราง "ส่วนที่ขึ้นกับ Connector T1"; end-to-end จริงรอ Connector T3 (+T4 สำหรับ ACK จริง)
+3. **Foreground:** Windows อาจไม่ยอมให้ Connector ยกหน้าต่างขึ้นหน้า (focus-stealing prevention) จึงเรียก `AllowSetForegroundWindow(pid ของ server)` ก่อนส่ง (ไม่ใช่ UI automation); ถ้ายังไม่ขึ้น หน้าต่างจะกะพริบที่ taskbar — ยืนยันใน E2E
+4. **ACK `request_id: null`:** `encode_ack` ของ Connector ส่ง `null` เมื่อ request id ใช้ไม่ได้ design รับเฉพาะ `null` + `invalid` เป็น `INVALID` (อื่น ๆ ที่ id ไม่ตรง = `BAD_REPLY`) — อ่าน AC-H17 แบบเคร่งจะถือว่าเป็น ACK ผิดรูปแบบ; ทั้งสองแบบไม่แสดงสำเร็จ หัวหน้ายืนยันได้ถ้าต้องการให้เป็น `BAD_REPLY` ทั้งหมด
+5. **Mapping ตามชื่อ Application:** ถ้าเปลี่ยนชื่อ Application ใน Excel (หรือ Group/Script ใน Connector) mapping จะหลุด → ปุ่ม disabled / `not_found` (ปลอดภัย, ไม่เดา) ต้องแก้ `config.toml` เอง. mapping ใช้ร่วมทุกโปรเจกต์ (Q-H7) และ `config.toml` อยู่ต่อเครื่อง — หลายเครื่องต้องคัดลอก `[connector]` เอง
+6. **`ValueError` ตอนโหลด config:** `application` ซ้ำ / โครงสร้างผิด ทำให้แอปเปิดไม่ขึ้นเหมือน error config อื่น (ข้อความบอก section/ชื่อ) — เลือกเพื่อไม่เดา mapping; entry ที่ไม่ครบไม่ทำให้ error
+7. **`.exe` เท่านั้น:** path ที่เป็น `.bat` / `.py` ถูกถือว่าใช้ไม่ได้ (Q-H3) — ถ้าต่อไปต้องรองรับ ต้องเป็น requirement ใหม่
+8. **Example config ไม่มี `[connector]`:** เพื่อไม่ให้ `test_old_long_embedded_matches_full_reference` fail; ถ้าผู้ใช้อยากให้มี comment ใน `config.full.example.toml` ต้องอนุมัติแก้ `OLD_LONG` ใน test เดิม
+9. **ระยะรอสูงสุด ~15 วินาที** (launch + ack) ระหว่างนั้น modal progress กันใช้งานแอป — ยอมรับได้เพราะเป็น bounded; ค่าปรับได้ที่ `HandoffTimeouts`
+
+## การตัดสินของผู้ใช้ตอน implement (2026-12-09, T78–T84) — ใช้แทน placeholder ด้านบน
+- **ชื่อ pipe (contract ร่วมกับ Connector):** `\.\pipe\OFSAA_DatabaseConnector_Handoff_v1_<user SID>_<session id>` — ไม่มี hash ของ `APP_DIR` (ปิดความเสี่ยงข้อ 1); `connector_pipe_win.default_pipe_name()`
+- **Message-type pipe:** `CreateFileW` + SQOS identification → `PIPE_READMODE_MESSAGE` → ตรวจ owner SID = user ปัจจุบัน (fail closed) → เขียน request UTF-8 JSON 1 message `{"version":1,"request_id":<uuid4 hex>,"profile_name","group_name","script_name"}` (≤ 64 KiB; เกิน → `ERROR` ไม่ส่ง) → อ่าน ACK 1 message ภายใน 5 วินาที → ปิด. Connector ตอบภายใน ~2 วินาที; busy/timeout ฝั่งนั้น = `busy`
+- **ACK `request_id: null` + `invalid` → `INVALID`** (ยืนยันความเสี่ยงข้อ 4); id ไม่ตรงแบบอื่น → `BAD_REPLY`
+- ตัวอย่าง `[connector]` อยู่ใน README เท่านั้น; ไม่แก้ `config.example.toml` / `config.full.example.toml` / test `OLD_LONG`
+- Q-H1..Q-H6 ตามตารางด้านบน (mapping ใน `config.toml`, ทุก role, `.exe` เท่านั้น launch แบบ detached ไม่มี argument, ไม่มี audit มีแค่ app log 1 บรรทัด, ไม่มี mapping = disabled + tooltip, ชื่อ/ตำแหน่งปุ่มตาม Q-H6)
+- รายละเอียด implement: `hand_off` อ่าน ACK ด้วย `max_bytes = MAX_ACK_BYTES + 1` เพื่อให้ ACK ที่ยาวเกินถูกตัดเป็น `BAD_REPLY`; `WindowsPipeConnection.read` ที่ข้อความใหญ่เกิน `max_bytes` → `OSError` (→ `BAD_REPLY`); Win32 ทั้งหมดผ่าน object `api` (`_Win32Api` สร้างแบบ lazy) ที่ test ใส่ fake ได้

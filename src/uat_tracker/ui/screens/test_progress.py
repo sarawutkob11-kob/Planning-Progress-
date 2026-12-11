@@ -12,11 +12,14 @@ from ...services import auth
 from ...excel.sheets import TEST_PROGRESS
 from ...parsing.dates import fmt
 from ...services import views
+from ...services.connector_handoff import (HandoffResult, HandoffTarget, Outcome, default_transport,
+                                           hand_off, message_key, target_for)
 from ...services.attachments import (AttachmentFolderUnavailable, BatchUploadResult, destination_folder,
                                      upload_many)
 from ...services.project_template import FORM_FILENAME, FormIsProjectFile, export_blank_form
 from ..dialogs import AddApplicationDialog, UpdateDialog, error, info
 from ..i18n import t
+from ..worker import run_in_worker
 from ..widgets import bar, button, card, label, tag, wrap
 from .base import ChipRow, Screen, clear_layout
 
@@ -40,7 +43,12 @@ class TestProgressScreen(Screen):
         self.upd_btn.clicked.connect(self._update)
         self.form_btn = button("")                    # Download blank form (every role)
         self.form_btn.clicked.connect(self._download_form)
+        self.conn_btn = button("")                    # Open in Database Connector (every role, Round 22)
+        self.conn_btn.clicked.connect(self._open_connector)
+        self._conn_running = False
+        self._conn_target: HandoffTarget | None = None
         top.addWidget(self.form_btn)
+        top.addWidget(self.conn_btn)
         top.addWidget(self.up_btn)
         top.addWidget(self.upd_btn)
         self.lay.addLayout(top)
@@ -72,6 +80,7 @@ class TestProgressScreen(Screen):
         self.add_btn.setText(t("tp.add"))
         self.add_btn.setVisible(self.ctx.can(auth.ADD_APP))
         self.form_btn.setText(t("tp.form"))
+        self.conn_btn.setText(t("tp.connector"))
         self.up_btn.setText(t("tp.upload"))
         self.upd_btn.setText(t("tp.update"))
         s, rows = views.test_progress(self.ctx.cfg, self.ctx.repo, self.ctx.as_of, self.flt, self.ctx.search)
@@ -151,6 +160,7 @@ class TestProgressScreen(Screen):
         self._fit_columns()
         if sel_row is not None:
             tb.selectRow(sel_row)
+        self._update_conn_btn()
 
     MIN_WIDTHS = {0: 220, 1: 120, 2: 170}
 
@@ -200,6 +210,68 @@ class TestProgressScreen(Screen):
         items = self.table.selectedItems()
         if items:
             self.selected = self.table.item(items[0].row(), 0).data(Qt.UserRole)
+        self._update_conn_btn()
+
+    # ------------------------------------------------------------------ Database Connector handoff (Round 22)
+    def _selected_row_id(self) -> str | None:
+        """The row selected in the table right now (self.selected survives refresh / filters)."""
+        items = self.table.selectedItems()
+        if not items:
+            return None
+        cell = self.table.item(items[0].row(), 0)
+        return cell.data(Qt.UserRole) if cell is not None else None
+
+    def _connector_target(self) -> tuple[HandoffTarget | None, str]:
+        """(target, tooltip) for the selected row; target None = no row / no complete mapping."""
+        item_id = self._selected_row_id()
+        if not item_id:
+            return None, t("tp.select")
+        application = (getattr(self, "_items", {}).get(item_id) or {}).get("application")
+        target = target_for(self.ctx.cfg.connector, application)
+        if target is None:
+            app = str(application or "").strip().splitlines()
+            return None, t("tp.connector_no_map", app=app[0] if app else item_id)
+        return target, t("tp.connector_tip", script=target.script_name, group=target.group_name,
+                         profile=target.profile_name)
+
+    def _update_conn_btn(self) -> None:
+        target, tip = self._connector_target()
+        self.conn_btn.setEnabled(target is not None and not self._conn_running)
+        self.conn_btn.setToolTip(tip)
+
+    def _open_connector(self) -> None:
+        """Ask Database Connector to select the mapped script. Never runs it; changes no project data."""
+        if self._conn_running:
+            return
+        target, _ = self._connector_target()
+        if target is None:
+            return
+        self._conn_running = True
+        self._conn_target = target
+        self._update_conn_btn()
+        path = self.ctx.cfg.connector.connector_path
+        try:
+            run_in_worker(self, t("conn.working"), lambda: hand_off(target, path, transport=default_transport()),
+                          self._connector_done, self._connector_failed, name="connector")
+        except Exception as exc:                         # noqa: BLE001 - the worker could not even start
+            self._connector_failed(exc)
+
+    def _connector_message(self, outcome: Outcome) -> str:
+        tg = self._conn_target
+        return t(message_key(outcome), profile=tg.profile_name, group=tg.group_name, script=tg.script_name)
+
+    def _connector_done(self, res: HandoffResult) -> None:
+        self._conn_running = False
+        self._update_conn_btn()
+        if res.outcome is Outcome.OK:
+            info(self, self._connector_message(res.outcome))
+        else:
+            error(self, self._connector_message(res.outcome))
+
+    def _connector_failed(self, exc: BaseException) -> None:
+        self._conn_running = False
+        self._update_conn_btn()
+        error(self, t("conn.error"))                     # never str(exc): no payload / path in messages
 
     def _update(self):
         if not self.selected:

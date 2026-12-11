@@ -358,3 +358,29 @@ The "reading Excel is paused" state (`S_PAUSED`, the `proj.paused` banner) can s
 .\run.ps1 project migrate [--yes]          # one-time: UATTracker data -> project "RAMC UAT" (dry run without --yes)
 .\run.ps1 --project "RAMC UAT" summary     # any other command works on one project
 ```
+
+---
+
+# Database Connector handoff (Round 22, 09-Dec-2026)
+
+On **Test Progress**, select one application and press **Open in Database Connector** (between *Download blank form* and *Upload result file*; every role). Database Connector comes to the front (it is started once if it is not open) and selects the script mapped to that application. **Nothing runs**: check the SQL in Database Connector and press **▶ Run Script** yourself. Planning Progress shows Connector's answer (selected / not found / duplicate name / other profile open / refused / busy) and changes no project data.
+
+Set it up in `config.toml` on each PC (optional; without it the button stays disabled). Fictional example:
+
+```toml
+[connector]
+# Database Connector .exe on this PC (optional). Not set or not found: open Database Connector yourself, then press the button again.
+connector_path = "%LOCALAPPDATA%/Programs/DatabaseConnector/DatabaseConnector.exe"
+
+# One block per application. The same mapping is used by every project.
+[[connector.mapping]]
+application  = "App-A"          # as in the Test Progress sheet; spaces / upper-lower case do not matter
+profile_name = "UAT-Profile"    # these three must match Database Connector exactly (every character)
+group_name   = "UAT Checks"
+script_name  = "Check App-A"
+```
+
+- A group or script renamed in Database Connector (or an application renamed in Excel) needs the mapping fixed here.
+- The application must be listed once; a listed application with an empty profile/group/script keeps the button disabled.
+- No password or connection details go here or to Database Connector; only the three names are sent, over a local pipe that only accepts Database Connector running as your own Windows user. The app log gets one line per press (request id + result).
+- `connector_path` must be an `.exe`; Planning Progress never searches for it.

@@ -1943,3 +1943,162 @@ Test ใช้ `OpenpyxlWorkbook` (tests only) + ตรวจผลด้วย 
 - ต้องการให้เพิ่ม supported IPC/launch contract ใน Database Connector เพื่อรักษา UX B หรือยอมรับ fallback manual ที่ผู้ใช้เลือก Group/Script และ export เอง?
 - ต้องการผลลัพธ์รูปแบบใดและให้ Connector วาง/ส่งออกไว้ที่ใด? ต้องมี fields, หลักฐานผล และวิธีรับผลกลับเข้า Planning Progress แบบใด?
 - ใครเป็นเจ้าของ Connector ที่ยืนยัน scope, architecture, สิทธิ์แก้ไข และ contract ที่จะเพิ่มหรือใช้?
+
+### Round 21 — Clarification: รัน Script เดียวหลัง preselect (2026-12-09)
+
+> **สถานะ: ผู้ใช้ยืนยันพฤติกรรมและการปรับ spec เท่านั้น ไม่ใช่การอนุมัติ implementation, architecture, หรือการแก้ Database Connector.** การเพิ่มการกระทำ `Run Script` และความสามารถรัน Script รายตัวต้องออกแบบและทดสอบก่อน; ห้ามสมมติว่า execution path ปัจจุบันรองรับการรัน Script รายตัวจาก Group.
+
+#### ข้อกำหนดที่ผู้ใช้ยืนยัน
+- ผู้ใช้เลือกแนวทาง “รัน Script เดียว (แนะนำ)” สำหรับพฤติกรรมหลัง preselect: handoff ต้อง preselect Script เดียวที่กำหนดไว้.
+- ใน Database Connector ต้องมีการกระทำชัดเจนให้ผู้ใช้ตรวจ SQL ของ Script ที่เลือก แล้วกด `Run Script` เพื่อเริ่มรันเฉพาะ Script นั้น.
+- ห้ามใช้ `Run Group` ใน flow นี้ เพราะจะรันทุก Script ใน Group; ต้องไม่มีการรัน Script อื่นใน Group โดยไม่ตั้งใจ.
+- การ handoff หรือ preselect ไม่เริ่มรันเอง ผู้ใช้ต้องเป็นผู้กด `Run Script` หลังตรวจ SQL.
+- ข้อกำหนดนี้เป็นการยืนยัน behavior/spec clarification เท่านั้น; ยังไม่อนุมัติการเพิ่มปุ่ม, launcher/IPC, API, implementation หรือขอบเขตแก้ไข repo ของ Connector.
+
+#### Acceptance criteria — Round 21
+เกณฑ์ต่อไปนี้เป็นข้อกำหนดสำหรับการออกแบบและ test ที่ต้องจัดทำก่อนอนุมัติ implementation; ไม่ใช่หลักฐานว่า capability เหล่านี้มีอยู่ใน Connector ปัจจุบัน.
+
+- **AC-I26 (preselect Script เดียว)** Given Planning Progress handoff ที่มี mapping ที่ได้รับการยืนยัน When Database Connector เปิดขึ้น Then เลือก Script เดียวตาม mapping นั้นเป็น Script ที่กำลังตรวจสอบ; ห้าม preselect หรือส่งคำสั่งให้รันทั้ง Group.
+- **AC-I27 (ผู้ใช้สั่งรันเอง)** Given handoff เปิด Connector หรือ preselect Script สำเร็จ When ยังไม่มีผู้ใช้กด `Run Script` Then ไม่มี SQL เริ่มทำงาน; การเปิดแอป, การเลือก Script, การโหลดรายละเอียด หรือการรับ IPC handoff ต้องไม่ auto-run.
+- **AC-I28 (รันเฉพาะ Script ที่เลือก)** Given ผู้ใช้ตรวจ SQL และกด `Run Script` ของ Script ที่เลือก When เริ่ม execution Then รัน Script นั้นเพียงรายการเดียว; ไม่เรียก `Run Group` และไม่มี Script อื่นใน Group ถูกเริ่มหรือถูกรวมในการ execution.
+- **AC-I29 (profile และ connection prerequisites)** Given Script ที่เลือกมี profile/connection prerequisites ตามกฎปัจจุบันของ Connector When prerequisite ขาด, ไม่ถูกต้อง, หรือยังไม่พร้อม Then ป้องกันการรันและแสดงข้อผิดพลาดที่เข้าใจได้; ห้ามสลับไปใช้ profile/connection อื่นโดยเงียบ ๆ. เมื่อ prerequisites ถูกต้อง ให้ใช้ profile/connection ที่ผู้ใช้เลือกตาม decision ที่ยังรอคำตอบ.
+- **AC-I30 (busy/disabled state)** Given Script กำลังรัน When UI อยู่ในสถานะ busy Then การกระทำที่เริ่ม Script ซ้ำต้อง disabled หรือถูกป้องกัน และ UI ต้องไม่เริ่ม execution ซ้อน; เมื่อจบ, ล้มเหลว หรือยกเลิก ให้คืนสถานะตาม lifecycle ที่ออกแบบไว้โดยไม่รายงาน success เกินหลักฐาน.
+- **AC-I31 (คำสั่งที่ไม่ใช่ SELECT)** Given SQL ของ Script ที่เลือกไม่ใช่ `SELECT` When ผู้ใช้กด `Run Script` Then ใช้ validation และ confirmation ตาม safety rules ปัจจุบันของ Database Connector ก่อน execution; หาก validation ไม่ผ่านหรือผู้ใช้ปฏิเสธ confirmation ต้องไม่มี execution. ห้ามลดระดับหรือข้าม safety check ที่มีอยู่.
+- **AC-I32 (error และ cancel)** Given การตรวจ prerequisites, validation, confirmation, launch, execution หรือ handoff ล้มเหลว หรือผู้ใช้ยกเลิกก่อนเริ่ม When flow จบ Then แสดงผลเป็น error/cancel ที่แยกจาก success, ไม่เริ่มหรือทำซ้ำ execution โดยไม่ตั้งใจ และไม่มีการกล่าวว่าสำเร็จหากไม่มีหลักฐานจาก Connector. พฤติกรรมยกเลิกระหว่าง execution ให้กำหนดตาม capability ที่ตรวจสอบได้.
+- **AC-I33 (การปกปิดข้อมูลใน log)** Given เกิด error หรือมีการบันทึกสถานะ execution When เขียน log Then ไม่บันทึก credential/secret และ redact SQL หรือข้อมูล query-sensitive ตาม security rules ที่ได้รับอนุมัติ; log ต้องไม่เปิดเผยข้อมูลดังกล่าวผ่านข้อความ error หรือ diagnostic payload.
+- **AC-I34 (ขอบเขต IPC)** Given Planning Progress ส่ง handoff ไป Connector When สร้าง IPC payload Then ห้ามส่ง SQL text, DB credentials, tokens, หรือ secrets ผ่าน IPC; ส่งได้เฉพาะ context ที่จำเป็นและได้รับอนุมัติ โดยรายละเอียด payload ต้องผ่าน security acceptance ก่อนกำหนด.
+- **AC-I35 (พิสูจน์ execution path รายตัว)** Given กำลังออกแบบปุ่ม `Run Script` When ตรวจ implementation ของ Connector Then ยืนยันด้วย code inspection และ tests ว่า execution เรียกเฉพาะ Script ที่เลือกและไม่ผ่าน `Run Group`; หากยังพิสูจน์ไม่ได้ ให้ถือเป็น blocker และออกแบบ/เพิ่ม supported individual-script execution path พร้อม tests ก่อนเริ่ม implementation ของ integration. ห้ามอนุมานความสามารถจากการมีปุ่มหรือ API ชื่อคล้ายกัน.
+- **AC-I36 (การอนุมัติแยกจาก requirement)** Given บันทึก clarification นี้ When ตรวจสถานะงาน Then ระบุว่าผู้ใช้อนุมัติเฉพาะ behavior/spec clarification; การออกแบบ UI, การแก้ Connector, IPC/security contract และ implementation ต้องได้รับการอนุมัติแยกต่างหาก และบันทึกเพิ่มเฉพาะใน `docs/spec.md` โดยคงประวัติก่อนหน้า.
+
+#### คำถาม / decisions ที่ยังต้องตอบ
+- การรัน Script ใช้ connection ที่เลือกอยู่ในปัจจุบัน หรือให้ผู้ใช้เลือก profile/connection อย่างชัดเจนก่อน Run?
+- Mapping ที่แน่นอนระหว่าง `Test Progress` application, Script Group, Script ID/Script name และ context ที่ส่งต่อคืออะไร; ใครยืนยัน mapping นี้?
+- Launcher path ที่รองรับจริงคืออะไร (executable/version, invocation, handoff/preselect) และใคร/เอกสารใดยืนยัน?
+- หลังผู้ใช้กด Run Script จะมี response/ACK ที่รองรับหรือไม่; มีสถานะอะไรบ้างและใช้หลักฐานใดแยก accepted, running, success, error และ cancel?
+- ผู้ใช้/เจ้าของ Connector/IT ยอมรับ security design ใดสำหรับ IPC, SQL-sensitive data, logs, identity, permissions และการยืนยัน non-SELECT; safety rules ปัจจุบันที่ต้องคงไว้มีรายละเอียดใดบ้าง?
+- UI และ execution layer ปัจจุบันรองรับการรัน Script รายตัวจริงหรือไม่; หากไม่รองรับ ใครอนุมัติ scope และการทดสอบการเพิ่ม individual-script execution path ใน Database Connector?
+
+---
+
+# 2026-12-09 — Round 22: ส่งต่อ (handoff) จาก Test Progress ไป Database Connector ผ่าน named pipe
+
+> **สถานะ: requirement ที่ผู้ใช้ยืนยันแล้ว (2026-12-09) — spec นี้รอจุดอนุมัติที่ 1; ยังไม่อนุมัติ implementation**
+> section นี้**นิยามใหม่**ความต้องการเรื่อง Connector handoff ฝั่ง Planning Progress โดยอิง contract ที่ตกลงกับ Database Connector (decision D1–D8 ใน `docs/design.md` ของ repo Connector, 2026-12-09). ข้อความใน section Discovery / Clarification / ผลตรวจ T71 / Round 21 ด้านบนคงไว้เป็นประวัติ; ส่วนที่ถูกแทนระบุไว้ในหัวข้อ "ข้อกำหนดเดิมที่ถูกแทน" ด้านล่าง
+
+## เป้าหมาย
+ผู้ใช้หน้า `Test Progress` ต้องการไปยัง Script ที่เกี่ยวข้องกับ application ที่เลือกใน Database Connector ได้ในคลิกเดียว โดยไม่ต้องหา Profile / Script Group / Script เอง และยังเป็นผู้ตรวจ SQL แล้วกด `▶ Run Script` เองใน Connector ทุกครั้ง
+ผู้ได้ประโยชน์: ผู้ใช้ Test Progress ที่ต้องรัน SQL ตรวจผลของแต่ละ application (ลดเวลาค้นหาและลดโอกาสเลือก Script ผิด)
+
+## สรุปพฤติกรรมที่ผู้ใช้ยืนยัน (2026-12-09)
+1. ในหน้า `Test Progress` ผู้ใช้เลือก application row หนึ่งแถว แล้วกดปุ่ม (toolbar action) เพื่อเปิด Database Connector หรือยกหน้าต่าง Connector ที่เปิดอยู่แล้วขึ้นมาด้านหน้า
+2. Connector preselect Script Group + Script ตาม mapping ของ application นั้น
+3. ผู้ใช้ตรวจ SQL แล้วกด `▶ Run Script` ใน Connector เอง — รัน Script เดียวเท่านั้น; ไม่ใช้ `Run Group` และไม่มี auto-run ในทุกกรณี
+4. การส่งต่อใช้ local named-pipe interface ที่ Connector รองรับ (Windows user เดียวกัน, เครื่องเดียวกัน — D5); ไม่ใช้ UI automation
+5. Mapping ต่อ application = ชื่อ Profile + Group + Script แบบ exact (D4); ถ้า Group/Script ถูก rename ต้องแก้ mapping ฝั่ง Planning Progress. คำว่า `SQL Script` ที่เคยใช้เป็น placeholder เท่านั้น ไม่ใช่ชื่อจริง
+6. Path ของ Connector launcher อ่านจาก key `connector_path` ใน `config.toml` ของ Planning Progress (ไฟล์ untracked — D6). ไม่ได้ตั้งหรือไม่พบไฟล์ → แจ้งผู้ใช้ให้เปิด Connector เอง; ถ้า Connector ไม่ได้เปิดอยู่และไม่มี path ที่ใช้ได้ จะไม่ launch อะไรเลย
+7. Planning Progress แสดงผล ACK ทันทีให้ผู้ใช้: `ok` / `not_found` / `ambiguous` / `profile_mismatch` / `invalid` / `busy` (D7) เป็นข้อความ TH/EN ที่ชัดเจนตาม i18n เดิม; ไม่มีผล execution ส่งกลับมา
+
+## ขอบเขต (In scope)
+- ปุ่ม/toolbar action ในหน้า `Test Progress` ที่ทำงานกับ application row ที่เลือกหนึ่งแถว (enable/disable ตาม selection และ mapping)
+- การอ่าน mapping ต่อ application (Profile + Group + Script name, exact) จากที่เก็บที่จะตัดสินภายหลัง (ดูคำถามค้าง Q-H1)
+- การอ่าน `connector_path` จาก `config.toml` ของ Planning Progress (key ไม่บังคับ — ไม่ตั้งก็ใช้งานแอปส่วนอื่นได้ตามปกติ)
+- Named-pipe client ฝั่ง Planning Progress ตาม contract ของ Connector: ลองต่อ pipe ก่อน → ถ้าไม่มี listener และมี `connector_path` ที่ใช้ได้ จึง launch หนึ่งครั้งแล้ว retry แบบ bounded → ตรวจ owner SID ของ pipe server ก่อนส่ง (D5) → ส่ง request ที่มีเฉพาะ `request_id`, `profile_name`, `group_name`, `script_name` (ตาม version/framing ที่ Connector กำหนด) → รอ ACK แบบ bounded
+- ข้อความแจ้งผลต่อผู้ใช้ทุกกรณี (ACK ทั้ง 6 สถานะ, ต่อ Connector ไม่ได้, ไม่มี path, timeout, ACK ผิดรูปแบบ) ทั้ง TH และ EN ใน `src/uat_tracker/ui/i18n.py`
+- pytest ด้วย fakes ทั้งหมด (fake pipe client/transport, fake launcher, fake clock) — ไม่ใช้ pipe, Connector หรือ DB จริง
+
+## นอกขอบเขต (Out of scope)
+- นำผลการรัน / ผล export จาก Connector กลับเข้า Planning Progress (import, preview, confirm) ในทุกรูปแบบ
+- การเขียน `tracker.db` จาก Connector หรือจาก flow นี้ทุกกรณี; flow นี้ต้องไม่เปลี่ยนข้อมูล tracker ใด ๆ
+- การเก็บ DB credentials, connection string หรือรายละเอียด connection ใน Planning Progress
+- การส่ง SQL, credentials, connection details หรือคำสั่งรัน (`run`, `auto_run`, `execute`, `action` ฯลฯ) ผ่าน IPC
+- การสั่งรัน Script / Group จาก Planning Progress, auto-run, `Run Group`, การสลับ Profile หรือ Connect แทนผู้ใช้ (D3: Profile ไม่ตรง → Connector ปฏิเสธ ผู้ใช้สลับเอง)
+- UI automation (จำลองคลิก/พิมพ์, อ่านหน้าจอ), command-line payload, temp-file polling, loopback TCP
+- การค้นหา Connector executable เอง (เดา path) เมื่อไม่ได้ตั้ง `connector_path`
+- การแก้ Database Connector (งานฝั่ง Connector อยู่ใน repo ของ Connector)
+- การเลือกหลาย application / ส่งทั้งชุดในครั้งเดียว
+- หน้าจอแก้ไข mapping และ CBS Account Comparator — จนกว่าจะมีคำตอบ Q-H1 และ requirement แยก
+- การ audit log ของ handoff ใน Planning Progress — ยังไม่ได้ขอ (ดู Q-H4)
+
+## User stories
+- **US-H1** ในฐานะผู้ใช้หน้า Test Progress ฉันต้องการเลือก application แล้วกดปุ่มเดียวเพื่อให้ Database Connector เปิด/ขึ้นมาด้านหน้าพร้อม Script ที่ถูกต้องถูกเลือกไว้ เพื่อไม่ต้องค้นหา Profile/Group/Script เอง
+- **US-H2** ในฐานะผู้ใช้ ฉันต้องการเห็นทันทีว่า Connector รับคำขอและเลือก Script ได้หรือไม่ พร้อมเหตุผลและสิ่งที่ต้องทำต่อ เพื่อแก้ปัญหาเองได้ (เช่นสลับ Profile, แก้ mapping, รอ Connector ว่าง)
+- **US-H3** ในฐานะผู้ดูแลระบบ/เจ้าของข้อมูล ฉันต้องการให้ flow นี้ไม่ส่ง SQL หรือ credential ผ่าน IPC ไม่เก็บ credential ใน Planning Progress และไม่แตะข้อมูล tracker เพื่อให้ขอบเขตความปลอดภัยเท่ากับที่ตกลงไว้ (D5)
+
+## Acceptance criteria
+ทุกข้อทดสอบด้วย pytest โดยใช้ fake pipe client/transport, fake launcher และ fake clock/timeout ที่ inject ได้; Qt tests ใช้ `QApplication` แบบ offscreen ตาม convention เดิม. "ส่ง request" หมายถึงการเรียก fake pipe client; "launch" หมายถึงการเรียก fake launcher
+
+### ปุ่มและ selection
+- **AC-H1 (ไม่มีแถวที่เลือก)** Given หน้า Test Progress ไม่มี application row ที่เลือก When แสดงหน้า Then ปุ่ม handoff disabled และไม่มีการส่ง request หรือ launch
+- **AC-H2 (ไม่มี mapping)** Given เลือก application ที่ไม่มี mapping หรือ mapping ไม่ครบ (Profile, Group หรือ Script ว่าง) When ผู้ใช้ดูหรือพยายามใช้ปุ่ม Then ปุ่ม disabled พร้อม tooltip/ข้อความที่ระบุว่า application นี้ยังไม่มี mapping (หรือถ้า design เลือกให้กดได้ ต้องแสดงข้อความดังกล่าวเมื่อกด) และไม่มีการส่ง request หรือ launch
+- **AC-H3 (มี mapping)** Given เลือก application หนึ่งแถวที่มี mapping ครบ When ผู้ใช้กดปุ่ม Then client ถูกเรียกหนึ่งครั้งด้วย `profile_name`, `group_name`, `script_name` ตรงกับ mapping ของแถวที่เลือกแบบ exact (ไม่ trim, ไม่เปลี่ยนตัวพิมพ์) และไม่ใช่ของแถวอื่น
+- **AC-H4 (เปลี่ยน selection)** Given ผู้ใช้เปลี่ยนจากแถวที่มี mapping ไปแถวที่ไม่มี (หรือกลับกัน) When selection เปลี่ยน Then สถานะ enabled ของปุ่มเปลี่ยนตามแถวปัจจุบันทันที
+- **AC-H5 (กดซ้ำระหว่างรอ)** Given กดปุ่มแล้วและยังรอผล (ต่อ pipe / launch / รอ ACK) When ผู้ใช้กดซ้ำ Then ไม่มี request ที่สองถูกส่งจนกว่าครั้งแรกจะจบ (สำเร็จ, error หรือ timeout); เมื่อจบแล้วปุ่มกลับมาใช้ได้ตาม AC-H1/H2
+
+### Payload และขอบเขตความปลอดภัย
+- **AC-H6 (payload allowlist)** Given กดปุ่มด้วย mapping ที่ครบ When สร้าง request Then request มีเฉพาะ field ตาม contract (`request_id`, `profile_name`, `group_name`, `script_name` และ version/framing ที่ Connector กำหนด) — ไม่มี field SQL (`sql`, `query`), คำสั่งรัน (`run`, `auto_run`, `execute`, `action`), credential หรือ connection details (host, port, user, password, dsn ฯลฯ)
+- **AC-H7 (request_id)** Given กดปุ่มสองครั้งแยกกัน When สร้าง request Then `request_id` ของแต่ละครั้งไม่ซ้ำกัน และ ACK ที่ `request_id` ไม่ตรงกับ request ถูกถือเป็น ACK ผิดรูปแบบ (AC-H17)
+- **AC-H8 (owner SID ไม่ตรง)** Given fake transport รายงานว่า owner SID ของ pipe server ไม่ใช่ Windows user ปัจจุบัน When จะส่ง request Then ไม่ส่ง request, ไม่ launch และแสดงข้อความ error ด้านความปลอดภัย/ต่อ Connector ไม่ได้ ที่ไม่ระบุว่าสำเร็จ
+- **AC-H9 (ไม่มี credential ใน Planning Progress)** Given การอ่าน config และ mapping ของ flow นี้ When ตรวจ field ที่โหลด/เก็บ Then ไม่มี field credential หรือ connection details; ถ้าแหล่ง mapping มี field เกินจาก Profile/Group/Script (เช่น `password`) จะไม่ถูกนำไปใช้หรือส่งต่อ (พฤติกรรมเจาะจง — ปฏิเสธหรือเพิกเฉย — ให้ design กำหนด และ test ยืนยันว่าไม่หลุดเข้า request)
+- **AC-H10 (ไม่แตะข้อมูล tracker)** Given ACK สถานะใดก็ได้ (รวมทั้ง error/timeout) When flow จบ Then ข้อมูล item/application ใน repository ไม่เปลี่ยน, ไม่มี pending write-back ใหม่ และไม่มีการเขียน Excel
+
+### Launch และการต่อ Connector (D6)
+- **AC-H11 (Connector เปิดอยู่)** Given fake pipe ต่อได้ในครั้งแรก When กดปุ่ม Then ส่ง request ทันทีและไม่เรียก launcher เลย (แม้ตั้ง `connector_path` ไว้)
+- **AC-H12 (ไม่ได้ตั้ง path)** Given Connector ไม่ได้เปิด (ต่อ pipe ไม่ได้) และไม่มี key `connector_path` หรือค่าว่าง When กดปุ่ม Then ไม่ launch อะไร, ไม่ค้นหา executable เอง, และแสดงข้อความให้ผู้ใช้เปิด Database Connector เองแล้วลองใหม่
+- **AC-H13 (path ไม่พบไฟล์)** Given Connector ไม่ได้เปิดและ `connector_path` ชี้ไปไฟล์ที่ไม่มีอยู่ When กดปุ่ม Then ไม่ launch และแสดงข้อความแบบเดียวกับ AC-H12 (อาจระบุว่า path ใน config ไม่พบ) โดยไม่ crash
+- **AC-H14 (launch แล้วต่อได้)** Given Connector ไม่ได้เปิด และ `connector_path` ชี้ไฟล์ที่มีอยู่ When กดปุ่ม Then เรียก launcher หนึ่งครั้ง โดยไม่ส่ง payload ผ่าน command-line arguments, แล้ว retry ต่อ pipe จนต่อได้ภายใน deadline และส่ง request ตามปกติ
+- **AC-H15 (launch แล้วต่อไม่ได้ทันเวลา)** Given launch แล้วแต่ fake pipe ไม่พร้อมจนเกิน startup deadline When ครบ deadline Then หยุด retry, ไม่ launch ซ้ำ, ไม่ส่ง request และแสดงข้อความว่าต่อ Connector ไม่ได้/หมดเวลา ให้ลองใหม่หรือเปิด Connector เอง
+- **AC-H16 (launch ล้มเหลว)** Given launcher เกิด error (เช่น OSError / permission) When กดปุ่ม Then จับ error, ไม่ส่ง request, แสดงข้อความว่าเปิด Connector ไม่สำเร็จ และแอปยังทำงานต่อได้
+
+### ACK (D7) และ timeout
+- **AC-H17 (ACK ผิดรูปแบบ)** Given fake ตอบ ACK ที่ parse ไม่ได้, ไม่มี `status`, `status` ไม่อยู่ใน 6 ค่า หรือ `request_id` ไม่ตรง When รับ ACK Then แสดงข้อความ error ทั่วไป (ตอบกลับไม่ถูกต้อง) และไม่แสดงเป็นสำเร็จ
+- **AC-H18 (ACK timeout)** Given ส่ง request แล้วแต่ไม่ได้ ACK ภายในเวลาที่กำหนด When ครบเวลา Then แสดงข้อความหมดเวลารอการตอบกลับ ไม่แสดงเป็นสำเร็จ และปุ่มกลับมาใช้ได้
+- **AC-H19 (`ok`)** Given ACK `ok` When แสดงผล Then แสดงข้อความว่า Connector เลือก Script ไว้แล้ว ให้ตรวจ SQL และกด `▶ Run Script` ใน Connector เอง; ข้อความต้องไม่สื่อว่า Script ถูกรันแล้วหรือรันสำเร็จ
+- **AC-H20 (`not_found`)** Given ACK `not_found` When แสดงผล Then ข้อความบอกว่าไม่พบ Group/Script ตาม mapping ใน Profile ปัจจุบันของ Connector และแนะนำให้ตรวจชื่อ/แก้ mapping (เช่นหลัง rename)
+- **AC-H21 (`ambiguous`)** Given ACK `ambiguous` When แสดงผล Then ข้อความบอกว่าพบ Script ชื่อซ้ำมากกว่าหนึ่งรายการ Connector จึงไม่เลือกให้ และแนะนำให้ตั้งชื่อไม่ซ้ำแล้วแก้ mapping
+- **AC-H22 (`profile_mismatch`)** Given ACK `profile_mismatch` When แสดงผล Then ข้อความบอกให้ผู้ใช้สลับ Profile ใน Connector เป็นชื่อตาม mapping และกด Connect เอง แล้วลองใหม่; Planning Progress ไม่ส่ง request ซ้ำอัตโนมัติ
+- **AC-H23 (`invalid`)** Given ACK `invalid` When แสดงผล Then ข้อความบอกว่า Connector ปฏิเสธคำขอเพราะรูปแบบ/เวอร์ชันไม่ถูกต้อง และแนะนำให้ติดต่อผู้ดูแล (เช่นตรวจเวอร์ชันของทั้งสองโปรแกรม)
+- **AC-H24 (`busy`)** Given ACK `busy` When แสดงผล Then ข้อความบอกว่า Connector กำลังทำงานหรือมีหน้าต่างค้างอยู่ ให้ลองใหม่ภายหลัง; Planning Progress ไม่ retry อัตโนมัติ
+- **AC-H25 (ไม่มีผล execution)** Given ACK ใดก็ตาม When flow จบ Then Planning Progress ไม่รอ/ไม่ขอผล execution, ไม่แสดงสถานะ running/success ของ Script และไม่บันทึกผลใด ๆ ลงข้อมูลโปรเจกต์
+
+### i18n และข้อความ
+- **AC-H26 (TH/EN ครบ)** Given ข้อความทุกกรณีใน AC-H2, AC-H8, AC-H12–H24 When ตรวจ `i18n.py` Then มี key ทั้ง TH และ EN, แต่ละสถานะ ACK ใช้ข้อความต่างกัน และสลับภาษาแล้วแสดงตามภาษาที่เลือก
+- **AC-H27 (ข้อความไม่รั่วข้อมูล)** Given เกิด error ใด ๆ When แสดงข้อความหรือเขียน log ของแอป Then ไม่มี SQL, credential หรือ payload ดิบ; ข้อมูลอ้างอิงที่แสดงได้คือชื่อ Profile/Group/Script และสถานะเท่านั้น
+
+### Config และไม่ถดถอย
+- **AC-H28 (config ไม่บังคับ)** Given `config.toml` ไม่มี `connector_path` When เริ่มแอปและใช้งานส่วนอื่น Then โหลด config สำเร็จและทุกฟีเจอร์เดิมทำงานตามปกติ; `config.toml` ที่ commit ใน repo/ตัวอย่างไม่มี path จริงของเครื่องผู้ใช้
+- **AC-H29 (ไม่ถดถอย)** Given เพิ่ม flow นี้ When รัน `pytest -q` Then test เดิมผ่านทั้งหมด และ test ใหม่ทั้งหมดไม่เปิด pipe จริง ไม่ spawn process จริง และไม่ต่อ DB
+
+## ข้อจำกัด / สมมติฐาน
+- **Dependency ฝั่ง Connector:** ปุ่ม `▶ Run Script` (Round 21) implement แล้วใน branch ของ Connector; ส่วน pipe listener/handoff (Round 20 ของ Connector) ยังรอ Windows named-pipe security spike (T1) และ approval implementation แยก. Planning Progress พัฒนา/ทดสอบกับ fakes ได้ แต่ end-to-end จริงต้องรอ Connector ฝั่ง handoff เสร็จ
+- ชื่อ pipe, framing, version field, payload limit และ timeout (ค่าเสนอฝั่ง Connector: connect 2 วินาที, startup deadline 10 วินาที, payload 64 KiB) เป็นของ contract Connector และอาจปรับหลัง T1 spike; spec นี้ไม่ตายตัวกับตัวเลข — implementation ต้องรับค่าเป็น constant/parameter ที่ test inject ได้
+- Trust boundary = Windows user เดียวกัน + เครื่องเดียวกัน (D5); process อื่นใน account เดียวกันส่ง request ได้ ผลสูงสุดคือเปลี่ยน selection ใน Profile ปัจจุบันของ Connector — ผู้ใช้ยอมรับแล้ว
+- Identity เปราะต่อ rename (D4) — ผู้ใช้ยอมรับ; ไม่มี stable-ID
+- แอปทำงานบน Windows; client named pipe เป็นโค้ดเฉพาะ Windows แต่ต้องแยก interface ให้ test ด้วย fake ได้บนทุกสภาพแวดล้อม
+- ตำแหน่ง key `connector_path` ใน `config.toml` (section ใด) และการขยาย path (env var / `~`) ให้ design กำหนดตามกติกา config เดิม; ตัวอย่างใน `config.full.example.toml` อาจเพิ่มเป็น comment ได้ตาม K-series แต่ไม่ใส่ path จริง
+- ปุ่มนี้ไม่เปลี่ยนข้อมูลใด จึงสมมติว่าไม่ต้องใช้ role check แบบงานแก้ข้อมูล — **ยังไม่ยืนยัน** (Q-H2)
+
+## ข้อกำหนดเดิมที่ถูกแทน (superseded — คงข้อความเดิมไว้เป็นประวัติ)
+| ข้อเดิม | สถานะ |
+|---|---|
+| Clarification "เรียก Database Connector": Flow ข้อ 5 และ US-I4 ส่วน "นำผลกลับมาใช้ใน Planning Progress" | **แทนแล้ว** — การนำผลกลับอยู่นอกขอบเขต (Round 22) |
+| Clarification "Test Progress": ข้อเสนอ workflow ข้อ 3 (export ไฟล์ → validation/preview → import) | **แทนแล้ว** — นอกขอบเขต |
+| AC-I16, AC-I23 (ผลลัพธ์/field mapping/import) | **แทนแล้ว** โดย AC-H25 (ไม่มีผล execution กลับ) |
+| AC-I13, AC-I20 (ฟังก์ชัน/ตำแหน่งปุ่ม/trigger scope เป็น draft) | **ตอบแล้ว** — Test Progress, toolbar action, selected application เดียว (AC-H1–H5) |
+| AC-I14, AC-I21 (mapping) | **ตอบบางส่วน** — รูปแบบ = Profile + Group + Script exact (D4); `SQL Script` ยังเป็น placeholder; เจ้าของ/ที่เก็บ mapping ยังค้าง (Q-H1) |
+| AC-I15, AC-I18, AC-I22 และ ผลตรวจ T71 ทางเลือก 1/2 | **ตัดสินแล้ว** — เลือกทางเลือก 1 (supported named-pipe contract ใน Connector, UX B); manual fallback (ทางเลือก 2) และ A/C ไม่ใช้ |
+| AC-I29 (profile/connection "ตาม decision ที่ยังรอคำตอบ") | **ตอบแล้ว** — D3: ใช้ Profile ปัจจุบันของ Connector; ไม่ตรง → `profile_mismatch` ผู้ใช้สลับเอง |
+| AC-I34 (payload ต้องผ่าน security acceptance) | **ตอบแล้ว** — payload = ชื่ออ้างอิง 3 ค่า + `request_id` (D5, AC-H6) |
+| คำถาม Round 21 เรื่อง connection, mapping, launcher path, ACK | **ตอบแล้ว** ตาม D3, D4, D6, D7 ตามลำดับ |
+| `docs/tasks.md` T74 (Import ผล export) และส่วน export/import ใน T75–T77 | **อยู่นอกขอบเขตตาม spec นี้** — ให้ architect ปรับ tasks ตาม Round 22 (PM ไม่แก้ tasks.md) |
+| design.md "ไม่สร้าง config key" ของ draft เดิม | ถูกแทนโดย D6 — อนุญาต `connector_path` (ไม่เก็บ credential) |
+
+AC-I26–I28, I30–I33, I35 (พฤติกรรม Run Script ฝั่ง Connector) ยังมีผลและเป็นความรับผิดชอบของ repo Connector; ไม่ต้อง test ใน Planning Progress
+
+## คำถามที่ยังไม่มีคำตอบ
+- **Q-H1 (mapping: เจ้าของและที่เก็บ)** ใครดูแล mapping application → Profile/Group/Script (PMO, Admin, ผู้ดูแล Connector) และเก็บที่ไหน — ฐานข้อมูลโปรเจกต์ (ต่อ application), ไฟล์ config แยก, หรือคอลัมน์ในไฟล์ Excel? ต้องมีหน้าจอแก้ mapping ในแอปหรือไม่?
+- **Q-H2 (สิทธิ์ใช้ปุ่ม)** role ใดใช้ปุ่มได้ — ทุก role (Admin, PMO, QA, BU) หรือเฉพาะบาง role?
+- **Q-H3 (launcher)** `connector_path` จะชี้ไปไฟล์ชนิดใด (`.exe`, `.bat`/`.cmd`, หรือ `.py` ที่ต้องเรียกผ่าน Python) — มีผลต่อวิธี launch
+- **Q-H4 (บันทึก)** ต้องบันทึก handoff ใน audit log ของ Planning Progress หรือไม่ (เช่น ผู้กด, application, เวลา, สถานะ ACK)? ปัจจุบันถือว่าไม่ต้อง
+- **Q-H5 (ไม่มี mapping)** เมื่อแถวไม่มี mapping ต้องการให้ปุ่ม disabled + tooltip หรือกดได้แล้วแสดงข้อความ? (spec ยอมรับทั้งสองแบบ — AC-H2)
+- **Q-H6 (ตำแหน่ง/ชื่อปุ่ม)** ชื่อปุ่ม TH/EN และตำแหน่งบน toolbar ของ Test Progress
+- **Q-H7 (mapping ระดับใด)** mapping ผูกกับ application ภายในโปรเจกต์เดียว หรือใช้ร่วมกันข้ามโปรเจกต์ (ชื่อ application เดียวกันในหลายโปรเจกต์)?

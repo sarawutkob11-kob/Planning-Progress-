@@ -282,10 +282,16 @@ def test_sync_busy_shows_friendly_message(qapp, cfg, repo, monkeypatch):
 
 # --------------------------------------------------------------------------- E: old Task Scheduler names
 
+# Short fake program + config paths: the task command stays under the schtasks 261-character guard whatever
+# folder / venv the tests run from (the guard itself is not bypassed).
+SHORT_CONFIG = Path(Path.cwd().anchor) / "pp" / "config.toml"
+
+
 def _fake_schtasks(monkeypatch, existing):
     from types import SimpleNamespace
     from uat_tracker.services import scheduler
     calls = []
+    monkeypatch.setattr(scheduler, "app_command", lambda: ("C:/py/pythonw.exe", ["-m", "uat_tracker"]))
 
     def run(args, **kw):
         calls.append(args)
@@ -303,7 +309,7 @@ def test_install_creates_new_tasks_then_removes_old_named_ones(cfg, repo, monkey
     existing = {"UAT Tracker - Daily Alerts", "UAT Tracker - Weekly Report",
                 "Planning Progress - Daily Alerts", "Planning Progress - Weekly Report", "Some other task"}
     calls = _fake_schtasks(monkeypatch, existing)
-    daily, weekly = install_schedule(repo, PMO_ACTOR, Path("config.toml"), "08:30", "p002", "Test")
+    daily, weekly = install_schedule(repo, PMO_ACTOR, SHORT_CONFIG, "08:30", "p002", "Test")
     creates = [c[c.index("/TN") + 1] for c in calls if c[1] == "/Create"]
     deletes = [c[4] for c in calls if c[1] == "/Delete"]
     assert creates == ["Planning Progress - Daily Alerts - Test", "Planning Progress - Weekly Report - Test"]
@@ -321,5 +327,5 @@ def test_old_tasks_kept_when_new_ones_could_not_be_created(cfg, repo, monkeypatc
     existing = {"UAT Tracker - Daily Alerts"}
     _fake_schtasks(monkeypatch, existing)
     monkeypatch.setattr(scheduler, "install", lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr="no"))
-    install_schedule(repo, PMO_ACTOR, Path("config.toml"), "08:30", "p002", "Test")
+    install_schedule(repo, PMO_ACTOR, SHORT_CONFIG, "08:30", "p002", "Test")
     assert existing == {"UAT Tracker - Daily Alerts"}

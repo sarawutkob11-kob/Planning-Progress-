@@ -25,7 +25,8 @@ from ..services.importer import S_PAUSED
 from ..services.profile import open_profile, read_profile_data
 from .context import Ctx
 from .i18n import set_lang
-from .main_window import MainWindow, SyncThread
+from .main_window import RESTART_WAIT_MS, MainWindow, SyncThread
+from .sync_shutdown import RetiredSyncThreads, quit_when_idle, retire
 from .widgets import QSS
 
 log = logging.getLogger(__name__)
@@ -42,6 +43,10 @@ class AppController(QObject):
         self.win = None
         self.ctx = None
         self.sync_thread = None
+        self.retired = RetiredSyncThreads()          # B5: sync threads asked to stop, kept until they finish
+        self.retired.released.connect(self._start_when_idle)
+        self._start_pending = False                  # restart_sync waits for the old thread to finish
+        self._quit_dlg = None
 
     # ------------------------------------------------------------------ profile
     def _form(self, previous=None, parent=None):
@@ -119,20 +124,39 @@ class AppController(QObject):
         self.win.showMaximized()
 
     def restart_sync(self) -> None:
-        """After Import from Excel / Relink: (re)start watching this project's file."""
-        if self.sync_thread is not None:
-            self.sync_thread.stop()
-            self.sync_thread = None
+        """After Import from Excel / Relink / a new date window: (re)start watching this project's file.
+        B5: the UI thread does not wait for the old thread; the new one starts when the old one has finished."""
+        old, self.sync_thread = self.sync_thread, None
+        if old is not None:
+            retire(old, self.retired, RESTART_WAIT_MS)
+        if self.retired.threads():                       # any old thread still running (also from an earlier
+            self._start_pending = True                   # restart): one start after ALL have finished
+        else:
+            self._start_project_sync()
+        if self.win is not None:
+            self.win.sync_thread = self.sync_thread
+
+    def _start_project_sync(self) -> None:
         project = self.appdb.get_project(self.ctx.cfg.project_id)
         if self.start_sync and not projects.file_missing(project) and not self.ctx.repo.get_setting(S_PAUSED):
             self.sync_thread = SyncThread(self.ctx.cfg)
             self.sync_thread.start()
+
+    def _start_when_idle(self) -> None:
+        if not self._start_pending or self.retired.threads() or self._quit_dlg is not None:
+            return
+        self._start_pending = False
+        if self.ctx is None or self.sync_thread is not None:
+            return
+        self._start_project_sync()
         if self.win is not None:
             self.win.sync_thread = self.sync_thread
+            self.win._status()
 
     def _close_current(self) -> None:
+        self._start_pending = False
         if self.sync_thread is not None:
-            self.sync_thread.stop()
+            retire(self.sync_thread, self.retired)       # B5: kept in self.retired while it still runs
             self.sync_thread = None
             if self.ctx is not None:                     # approved: try to write pending changes first
                 from ..services.sync import SyncService
@@ -178,10 +202,14 @@ class AppController(QObject):
         flow(self.win, self.base, self.appdb, self.person, on_done=lambda p: self.open_project(p["id"]))
 
     def quit(self) -> None:
+        """B5: quits at once when no sync thread runs; else 'please wait' (and 'Force close' later)."""
+        if self._quit_dlg is not None:
+            return
+        self._start_pending = False
         if self.sync_thread is not None:
-            self.sync_thread.stop()
+            retire(self.sync_thread, self.retired, 0)    # no blocking wait on the UI thread (AC-30)
             self.sync_thread = None
-        QApplication.instance().quit()
+        self._quit_dlg = quit_when_idle(self.retired.running, QApplication.instance().quit)
 
 
 class NoWheelOnSpinBoxes(QObject):

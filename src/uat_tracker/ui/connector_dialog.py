@@ -7,6 +7,9 @@ application -> group mapping: the Test Progress screen does that after OK.
 
 from __future__ import annotations
 
+import logging
+import sqlite3
+
 from PySide6.QtCore import QModelIndex, QSortFilterProxyModel, Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QStyledItemDelegate,
@@ -17,8 +20,11 @@ from ..services.connector_groups import (ConnectorGroup, GroupListStatus, name_m
                                          read_groups)
 from ..services.connector_handoff import connector_exe_path
 from ..storage.app_db import CONNECTOR_PATH_KEY, AppDb
+from .dialogs import error
 from .i18n import t
 from .widgets import button, label
+
+log = logging.getLogger(__name__)
 
 SECONDARY_ROLE = Qt.UserRole + 1          # "<n> scripts · profile <p>" under the group name
 
@@ -56,8 +62,13 @@ class _GroupFilter(QSortFilterProxyModel):
         self._text = ""
 
     def set_text(self, text: str) -> None:
-        self._text = text
-        self.invalidateFilter()
+        if hasattr(self, "beginFilterChange"):          # Qt >= 6.10: invalidateFilter() is deprecated
+            self.beginFilterChange()
+            self._text = text
+            self.endFilterChange(QSortFilterProxyModel.Direction.Rows)
+        else:                                            # older PySide6 (pyproject allows >= 6.7)
+            self._text = text
+            self.invalidateFilter()
 
     def filterAcceptsRow(self, source_row: int, source_parent: QModelIndex) -> bool:
         if not self._text or source_row >= len(self._groups):
@@ -97,7 +108,10 @@ class GroupPickerDialog(QDialog):
         self.cancel_btn.clicked.connect(self.reject)
 
         lay = QVBoxLayout(self)
-        lay.addWidget(label(t("conn.pick_label", app=first_line(application))))
+        self.title = label(t("conn.pick_label", app=first_line(application)))
+        for lab in (self.title, self.detail, self.message):  # names come from shared files: never markup
+            lab.setTextFormat(Qt.PlainText)
+        lay.addWidget(self.title)
         lay.addWidget(self.combo)
         lay.addWidget(self.detail)
         lay.addWidget(self.message)
@@ -164,5 +178,10 @@ class GroupPickerDialog(QDialog):
         path, _ = QFileDialog.getOpenFileName(self, t("conn.pick_browse_title"), "", "DatabaseConnector (*.exe)")
         if not path:
             return
-        self.appdb.set_setting(CONNECTOR_PATH_KEY, path)
+        try:
+            self.appdb.set_setting(CONNECTOR_PATH_KEY, path)
+        except sqlite3.Error:                            # app.db locked (e.g. the scheduled job)
+            log.warning("Could not save the Database Connector path in app.db", exc_info=True)
+            error(self, t("conn.db_error"))
+            return
         self.reload()

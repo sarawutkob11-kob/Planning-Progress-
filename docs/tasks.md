@@ -40,3 +40,11 @@
     7. `dist/DatabaseConnector_2026-12-03/` ยังอยู่เหมือนเดิม
   - AC ที่ครอบคลุม: AC-G30 (E2E), รวม checklist T85 ที่ยังค้าง
   - ตรวจเพิ่ม (review 🟡2, ผู้ใช้เลือกให้คงพฤติกรรมเดิม 11-Dec): เมื่อปุ่มทำให้ Connector สลับ profile, SQL ที่พิมพ์ค้างใน editor หลักถูกแทนด้วย SQL ของ profile ใหม่ (เหมือนสลับด้วยมือ) — ตรงตาม README
+
+## Follow-ups 14-Dec (ผู้ใช้อนุมัติ 14-Dec-2026 — จาก review "Code Review — 2026-12-11")
+
+- [x] T102: B5 thread lifetime (review 🟡1) — ไม่ทิ้ง reference ของ SyncThread ที่ยังทำงาน (retiring list), ปิดแอประหว่าง sync -> หน้าต่าง "กรุณารอ" + "Force close" หลัง 15 วินาที, stop event เข้า `com_call` (spec B5 AC-27..AC-35: `git show 15a97aa:docs/spec.md`) — QA ผ่าน 14-Dec หลังแก้รอบ 1 (restart ซ้ำระหว่างรอ: start ครั้งเดียวหลัง thread เก่าทุกตัวจบ); full suite 2155 passed
+- [x] T103: review 🟢 — `invalidateFilter` deprecated, `_send` อ่าน app.db นอก try, จับ `sqlite3.Error` ตอนเขียน app.db, label ชื่อ app/group เป็น PlainText, เทียบ Excel path แบบ normalise, เปลี่ยนชื่อ `ctx.restart_sync`
+- [x] T104: scheduler tests ไม่ขึ้นกับความยาว path ของเครื่อง (`test_hardening.py` 2 ข้อ, `test_scheduler_no_window.py` 1 ข้อ)
+- [x] T105: Connector — handoff สลับ profile ไม่สำเร็จกลางทาง -> โหลดค่าของ Profile เดิมกลับเข้าช่อง (Not Connected, log ให้กด Connect ใหม่) + เช็คสำเร็จจากค่าที่ `load_profile_data` คืน (review 🟢 T101) — design Round 23 หมายเหตุ T105 — QA ผ่าน 14-Dec (Connector 1897 tests OK)
+- [x] T106: build exe 2026-12-14 (T105) — same options as T97

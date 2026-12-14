@@ -11,6 +11,7 @@ from PySide6.QtCore import QThread, QTimer
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLineEdit, QMainWindow,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
+from ..excel.writer import com_stop_event
 from ..mail.sender import OutlookSender
 from ..services import auth
 from ..services.sync import SyncService
@@ -23,10 +24,15 @@ from .screens.history import HistoryScreen
 from .screens.settings import SettingsScreen
 from .screens.test_progress import TestProgressScreen
 from .screens.uat_plan import UatPlanScreen
+from .sync_shutdown import RetiredSyncThreads, quit_when_idle, retire
 from .weekly import WeeklyScreen
 from .widgets import DatePicker, button, label
 
 log = logging.getLogger(__name__)
+
+STOP_WAIT_MS = 10000            # SyncThread.stop(): longest wait for the watch loop to end (then kept, B5)
+RESTART_WAIT_MS = 0             # restart after Save / Import: no wait on the UI thread; the new sync starts when
+                                # the old one has finished (B5)
 
 NAV = (("dashboard", "nav.dashboard"), ("uat", "nav.uat"), ("tp", "nav.tp"), ("defects", "nav.defects"),
        ("history", "nav.history"), ("conflicts", "nav.conflicts"), ("weekly", "nav.weekly"), ("settings", "nav.settings"))
@@ -45,14 +51,17 @@ class SyncThread(QThread):
             return
         repo = SqliteRepository(self.cfg.db_path, shared=self.cfg.shared_db)
         try:
-            SyncService(self.cfg, repo, sender=OutlookSender(self.cfg.alerts.send_account)).watch(
-                self.stop_event, on_event=lambda _m: None)
+            with com_stop_event(self.stop_event):        # B5: a busy-Excel wait ends soon after stop()
+                SyncService(self.cfg, repo, sender=OutlookSender(self.cfg.alerts.send_account)).watch(
+                    self.stop_event, on_event=lambda _m: None)
         finally:
             repo.close()
 
-    def stop(self):
+    def stop(self, wait_ms: int = STOP_WAIT_MS) -> bool:
+        """Ask the watch loop to end and wait up to wait_ms. False = still running: the caller must keep a
+        reference until `finished` (B5, sync_shutdown.retire)."""
         self.stop_event.set()
-        self.wait(10000)
+        return self.wait(wait_ms)
 
 
 class MainWindow(QMainWindow):
@@ -63,7 +72,7 @@ class MainWindow(QMainWindow):
         self.ctx = ctx
         ctx.navigate = self.navigate
         ctx.refresh_all = self.refresh_current
-        ctx.restart_sync = self.restart_sync
+        ctx.restart_own_sync = self.restart_sync
         self.setWindowTitle(f"Planning Progress - {ctx.cfg.project_name}" if ctx.cfg.project_name
                             else "Planning Progress")
         self.resize(1440, 900)
@@ -191,6 +200,9 @@ class MainWindow(QMainWindow):
         self._audit_seen = ctx.repo.max_audit_id()
         self.sync_thread, self._owns_sync = sync_thread, False
         self._can_own_sync = sync_thread is None and start_sync     # single-file mode: this window runs the sync
+        self.retired = RetiredSyncThreads()          # B5: own sync threads asked to stop, kept until finished
+        self.retired.released.connect(self._start_when_idle)
+        self._start_pending, self._closing, self._quit_dlg = False, False, None
         self._start_own_sync()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -209,10 +221,21 @@ class MainWindow(QMainWindow):
         watches the new file. Does nothing when the app controller owns the sync."""
         if not self._can_own_sync:
             return
-        if self.sync_thread is not None:
-            self.sync_thread.stop()
-            self.sync_thread, self._owns_sync = None, False
-        self._start_own_sync()
+        old, self.sync_thread, self._owns_sync = self.sync_thread, None, False
+        if old is not None:
+            retire(old, self.retired, RESTART_WAIT_MS)
+        if self.retired.threads():                       # B5: one start after ALL old threads have finished
+            self._start_pending = True
+        else:
+            self._start_own_sync()
+        self._status()
+
+    def _start_when_idle(self) -> None:
+        if not self._start_pending or self._closing or self.retired.threads():
+            return
+        self._start_pending = False
+        if self.sync_thread is None:
+            self._start_own_sync()
         self._status()
 
     # ------------------------------------------------------------------ navigation
@@ -382,8 +405,12 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self.timer.stop()
+        self._closing, self._start_pending = True, False
         if self.sync_thread is not None and self._owns_sync:
-            self.sync_thread.stop()
+            retire(self.sync_thread, self.retired, 0)    # B5: no blocking wait; kept while it still runs
+            self.sync_thread, self._owns_sync = None, False
         super().closeEvent(e)
         if self.on_closed is not None:
             self.on_closed()
+        elif self.retired.running() and self._quit_dlg is None:     # single-file mode: AC-30 "please wait"
+            self._quit_dlg = quit_when_idle(self.retired.running, QApplication.instance().quit)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -25,6 +27,8 @@ from ..i18n import t
 from ..worker import run_in_worker
 from ..widgets import bar, button, card, label, tag, wrap
 from .base import ChipRow, Screen, clear_layout
+
+log = logging.getLogger(__name__)
 
 
 class TestProgressScreen(Screen):
@@ -57,6 +61,7 @@ class TestProgressScreen(Screen):
         self.lay.addLayout(top)
         conn_row = QHBoxLayout()                      # Round 23: which group the selected row opens
         self.conn_info = label("", "muted")
+        self.conn_info.setTextFormat(Qt.PlainText)    # application / group names from shared files: never markup
         self.conn_change_btn = button("")             # Change group
         self.conn_change_btn.clicked.connect(self._change_group)
         conn_row.addWidget(self.conn_info)
@@ -306,18 +311,28 @@ class TestProgressScreen(Screen):
         group = dlg.selected()
         if group is None:
             return
-        appdb.set_connector_group(lookup_key(application), group.profile_name, group.group_name)
+        try:
+            appdb.set_connector_group(lookup_key(application), group.profile_name, group.group_name)
+        except sqlite3.Error:                            # app.db locked (e.g. the scheduled job): nothing sent
+            log.warning("Could not save the Database Connector group in app.db", exc_info=True)
+            error(self, t("conn.db_error"))
+            return
         self._update_conn_btn()
         self._send(HandoffTarget(group.profile_name, group.group_name))
 
     def _send(self, target: HandoffTarget) -> None:
         """One request in a worker; the exe path is the same one the picker reads groups from (AC-G6)."""
+        appdb = self._appdb()
+        try:                                             # read before the buttons are disabled (never stuck)
+            path = connector_exe_path(appdb.get_setting(CONNECTOR_PATH_KEY) if appdb is not None else None,
+                                      self.ctx.cfg.connector)
+        except sqlite3.Error:
+            log.warning("Could not read the Database Connector path from app.db", exc_info=True)
+            error(self, t("conn.db_error"))
+            return
         self._conn_running = True
         self._conn_target = target
         self._update_conn_btn()
-        appdb = self._appdb()
-        path = connector_exe_path(appdb.get_setting(CONNECTOR_PATH_KEY) if appdb is not None else None,
-                                  self.ctx.cfg.connector)
         try:
             run_in_worker(self, t("conn.working"), lambda: hand_off(target, path, transport=default_transport()),
                           self._connector_done, self._connector_failed, name="connector")

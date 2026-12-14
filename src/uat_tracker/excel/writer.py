@@ -476,6 +476,7 @@ COM_RETRY_BUDGET_S = 30.0
 COM_RETRY_DELAYS = (0.5, 1.0, 2.0, 4.0, 8.0)       # then 8 s each time until the budget is used
 _sleep = time.sleep                                  # tests replace this
 _budget = threading.local()
+_stop = threading.local()                           # B5: stop event of the sync thread (per thread)
 
 
 def _hresult(exc: BaseException):
@@ -500,6 +501,28 @@ def com_retry_budget(seconds: float):
         _budget.s = old
 
 
+@contextmanager
+def com_stop_event(event: threading.Event | None):
+    """B5: inside this block a busy-Excel retry on this thread gives up as soon as `event` is set (the sync
+    thread was asked to stop), instead of waiting out the whole budget. The change stays queued."""
+    old = getattr(_stop, "event", None)
+    _stop.event = event
+    try:
+        yield
+    finally:
+        _stop.event = old
+
+
+def _stop_requested() -> bool:
+    event = getattr(_stop, "event", None)
+    return event is not None and event.is_set()
+
+
+def _stopped(waited: float) -> WorkbookBusy:
+    log.info("Excel busy and the sync is stopping (waited %.1f s); the change is written later", waited)
+    return WorkbookBusy("The sync is stopping; the change is written later")
+
+
 def com_call(fn, *args, **kwargs):
     """Run one COM call; retry while Excel says it is busy, then raise WorkbookBusy."""
     budget = getattr(_budget, "s", None)
@@ -511,6 +534,8 @@ def com_call(fn, *args, **kwargs):
         except Exception as exc:
             if not is_busy_error(exc):
                 raise
+            if _stop_requested():
+                raise _stopped(waited) from exc
             delay = COM_RETRY_DELAYS[min(attempt, len(COM_RETRY_DELAYS) - 1)]
             if waited + delay > budget:
                 log.warning("Excel stayed busy for %.1f s; the change is queued for later", waited, exc_info=True)
@@ -520,6 +545,8 @@ def com_call(fn, *args, **kwargs):
             _sleep(delay)
             waited += delay
             attempt += 1
+            if _stop_requested():                    # asked to stop while waiting: do not call Excel again
+                raise _stopped(waited) from exc
 
 
 def _busy_retry(method):

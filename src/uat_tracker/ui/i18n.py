@@ -24,6 +24,13 @@ TEXT: dict[str, tuple[str, str]] = {      # key: (English, Thai)
     "sync.blocked": ("Sync stopped", "หยุดซิงก์"),
     "sync.off": ("Sync off", "ปิดซิงก์"),
     "sync.busy_retry": ("Sync running, try again in a moment.", "กำลังซิงก์อยู่ ลองใหม่อีกสักครู่"),
+    "quit.wait": ("Please wait: the Excel sync is finishing. The app closes by itself when it is done.",
+                  "กรุณารอ: กำลังรอให้การซิงก์ Excel ทำงานจบ แอปจะปิดเองเมื่อเสร็จ"),
+    "quit.force": ("Force close", "บังคับปิด (Force close)"),
+    "quit.force_warn": ("The sync has not finished yet. If you force close now, a hidden EXCEL.EXE may keep the "
+                        "Excel file open (locked) until you end it in Task Manager or sign out.",
+                        "การซิงก์ยังไม่จบ ถ้าบังคับปิดตอนนี้ EXCEL.EXE ที่ซ่อนอยู่อาจยังถือไฟล์ Excel ค้างไว้ (ล็อกไฟล์) "
+                        "จนกว่าจะปิดใน Task Manager หรือ sign out"),
     "work.reading": ("Reading the Excel file…", "กำลังอ่านไฟล์ Excel…"),
     "work.restoring": ("Restoring the backup…", "กำลังกู้คืนไฟล์สำรอง…"),
     "work.relinking": ("Checking the new file…", "กำลังตรวจไฟล์ใหม่…"),
@@ -298,6 +305,10 @@ TEXT: dict[str, tuple[str, str]] = {      # key: (English, Thai)
     "conn.bad_reply": ("Database Connector sent a reply that could not be read. Nothing is confirmed.",
                        "Database Connector ตอบกลับไม่ถูกต้อง ยังไม่ยืนยันผล"),
     "conn.error": ("Could not hand off to Database Connector.", "ส่งต่อไป Database Connector ไม่สำเร็จ"),
+    "conn.db_error": ("Could not read or save the Database Connector setting on this PC (the app database is busy). "
+                      "Nothing was sent. Try again in a moment.",
+                      "อ่านหรือบันทึกค่าของ Database Connector บนเครื่องนี้ไม่สำเร็จ (ฐานข้อมูลของแอปไม่ว่าง) "
+                      "ยังไม่ได้ส่งอะไร ลองใหม่อีกสักครู่"),
     # Round 23: results of a group-only request (talk about group + profile, never a script)
     "conn.group.ok": ('Database Connector has selected profile "{profile}" and group "{group}". Press Connect '
                       "there (if not connected yet), then ▶ Run Group, or pick a script and press ▶ Run Script. "

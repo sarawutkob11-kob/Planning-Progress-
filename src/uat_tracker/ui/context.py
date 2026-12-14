@@ -20,7 +20,9 @@ class Ctx:
     config_path: object = None       # config.toml (for the Windows scheduler entry)
     navigate: object = None          # callable(screen_key, **kw) set by the main window
     refresh_all: object = None
-    restart_sync: object = None      # callable() set by the main window (single-file mode: new Excel path)
+    restart_own_sync: object = None  # callable() set by the main window: restarts the sync the window owns
+                                     # (single-file mode, new Excel path); no-op when the AppController
+                                     # owns the sync (project mode: use app.restart_sync)
     switch_user: object = None       # callable() set by the app controller (Part 5 v2)
     app: object = None               # multi-project: the AppController (project list, switch, new, import)
 

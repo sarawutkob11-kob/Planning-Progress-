@@ -20,6 +20,8 @@ def calls(monkeypatch):
         seen.append((args, kw))
         return SimpleNamespace(returncode=0, stdout="SUCCESS", stderr="")
     monkeypatch.setattr(scheduler.subprocess, "run", run)
+    # short fake program path: the task command stays under the 261-character guard in any folder / venv
+    monkeypatch.setattr(scheduler, "app_command", lambda: ("C:/py/pythonw.exe", ["-m", "uat_tracker"]))
     return seen
 
 
@@ -31,7 +33,7 @@ def test_no_window_flag_value():
 
 
 def test_every_schtasks_call_hides_the_console(calls):
-    cfg = Path("config.toml")
+    cfg = Path(Path.cwd().anchor) / "pp" / "config.toml"             # short: independent of the test folder
     scheduler.install(cfg, "08:30", "p001", "Project A")
     scheduler.install_weekly(cfg, "09:00", "p001", "Project A")
     scheduler.remove("Project A")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from PySide6.QtCore import QTime
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
                                QHeaderView, QInputDialog, QLineEdit, QTableWidget, QTableWidgetItem, QTimeEdit)
@@ -20,6 +21,16 @@ from ..widgets import DatePicker, button, card, label
 from .base import Screen, clear_layout
 
 log = logging.getLogger(__name__)
+
+
+def _norm_path(path) -> str:
+    return os.path.normcase(os.path.abspath(os.path.normpath(str(path))))
+
+
+def _same_path(text: str, path) -> bool:
+    """Slashes ('/' from the file dialog, backslashes in the field) and letter case may differ for the same
+    file on Windows: the same file means no change (no sync restart)."""
+    return path is not None and _norm_path(text) == _norm_path(path)
 
 
 def _table(headers, rows, height=220) -> QTableWidget:
@@ -385,7 +396,7 @@ class SettingsScreen(Screen):
             self.dry.setChecked(True)
             return
         excel = self.excel.text().strip() if self.excel is not None else ""
-        new_excel = excel if excel and (cfg.excel_path is None or excel != str(cfg.excel_path)) else None
+        new_excel = excel if excel and not _same_path(excel, cfg.excel_path) else None
         window_changed = False
         try:
             if app and cfg.project_id:
@@ -412,8 +423,8 @@ class SettingsScreen(Screen):
         self.ctx.reload_cfg()
         if window_changed:
             return self._reread_after_window()
-        if new_excel is not None and self.ctx.restart_sync:
-            self.ctx.restart_sync()                    # B2: the sync reads, writes and watches the new file
+        if new_excel is not None and self.ctx.restart_own_sync:
+            self.ctx.restart_own_sync()                # B2: the sync reads, writes and watches the new file
         info(self, t("set.saved"))
         self.ctx.refresh_all()
 

@@ -215,8 +215,8 @@ def test_t100_restart_does_nothing_when_controller_owns_the_sync(qapp, tmp_path,
     owned.start()                                        # recorder: no real thread
     w = MainWindow(ctx, start_sync=True, sync_thread=owned)
     try:
-        assert ctx.restart_sync == w.restart_sync
-        ctx.restart_sync()
+        assert ctx.restart_own_sync == w.restart_sync
+        ctx.restart_own_sync()
         assert sync_env.started == [owned] and not owned.stop_event.is_set()
         assert w.sync_thread is owned and w._owns_sync is False
     finally:

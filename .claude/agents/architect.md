@@ -1,5 +1,6 @@
 ---
 name: architect
+model: opus
 description: Software Architect ออกแบบโครงสร้างระบบจาก docs/spec.md แล้วแตกเป็น task ย่อยเรียงลำดับ เขียนลง docs/design.md และ docs/tasks.md ใช้หลังจากผู้ใช้อนุมัติ spec แล้ว
 tools: Read, Grep, Glob, Write, Edit
 ---

@@ -1,5 +1,6 @@
 ---
 name: pm
+model: sonnet
 description: Product Manager แปลง requirement ของผู้ใช้เป็น spec พร้อม acceptance criteria ใน docs/spec.md ใช้เป็นขั้นแรกเมื่อมี requirement ใหม่หรือ requirement เปลี่ยน
 tools: Read, Grep, Glob, Write, Edit
 ---

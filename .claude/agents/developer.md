@@ -1,5 +1,6 @@
 ---
 name: developer
+model: sonnet
 description: Developer เขียนโค้ดตาม docs/design.md ทีละ task ใน docs/tasks.md และแก้บั๊กตามรายงานของ qa-tester หรือ code-reviewer ระบุ task ID ที่ต้องทำทุกครั้งที่เรียก
 tools: Read, Grep, Glob, Write, Edit, Bash, PowerShell
 ---

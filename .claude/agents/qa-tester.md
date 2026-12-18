@@ -1,5 +1,6 @@
 ---
 name: qa-tester
+model: sonnet
 description: QA Tester เขียนและรัน pytest สำหรับ task ที่ developer ทำเสร็จ ตรวจตาม acceptance criteria แล้วรายงานบั๊ก ระบุ task ID ที่ต้องทดสอบทุกครั้งที่เรียก
 tools: Read, Grep, Glob, Write, Edit, Bash, PowerShell
 ---
